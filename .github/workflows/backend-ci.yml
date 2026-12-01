@@ -27,8 +27,7 @@ jobs:
       # Typecheck runs the `typecheck` script (auto). Build, then syntax-check the helper scripts.
       build-command: npm run build && for f in scripts/*.mjs; do node --check "$f"; done
 
-  # The ESP32 sketch needs arduino-cli + board cores; until that is wired up,
-  # at least make sure the real secrets header is never committed.
+  # Host-side transport policy test and tracked-secret check for the ESP32 sketch.
   firmware-hygiene:
     runs-on: ubuntu-24.04
     steps:
@@ -41,6 +40,10 @@ jobs:
             echo "firmware secrets.h must not be committed" >&2
             exit 1
           fi
+      - name: OTA transport policy
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror firmware/tests/ota_transport_test.cpp -o "$RUNNER_TEMP/ota-transport-test"
+          "$RUNNER_TEMP/ota-transport-test"
 
   security:
     uses: bookchaowalit/platform-ci-workflows/.github/workflows/security.yml@493a7f5c322219e61245cf17f1fa34de2c35a22b # v1.6.6

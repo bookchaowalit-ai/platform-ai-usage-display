@@ -70,6 +70,8 @@ Edit `secrets.h`:
 4. **Sketch → Upload**
 
 Open Serial Monitor at **115200** baud for Wi-Fi / HTTP debug lines.
+Update a board configured for a plain HTTP LAN backend by USB. OTA polling is
+available with a certificate-validated HTTPS relay.
 
 With Arduino CLI, the project folder and sketch filename must match
 (`firmware/esp32-lvgl/esp32-lvgl.ino`):

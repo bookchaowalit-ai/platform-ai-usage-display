@@ -21,6 +21,7 @@
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <Update.h>
+#include "ota_transport.h"
 #include "root_ca.h"
 #include "version.h"
 #include <SPI.h>
@@ -320,7 +321,7 @@ static void drawUi();
 // HTTPS (hosted relay) verifies the server against the bundled Let's Encrypt
 // roots; plain http:// stays available for a LAN backend.
 static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &url) {
-  if (url.startsWith("https://")) {
+  if (usesHttpsBackend(url.c_str())) {
     tls.setCACert(ISRG_ROOT_CA_BUNDLE);
     tls.setTimeout(HTTP_TIMEOUT_MS / 1000);
     http.begin(tls, url);
@@ -333,7 +334,7 @@ static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &
 // published image when they differ. Update.end() rejects an MD5 mismatch, and
 // the old image keeps running unless the new one is fully written.
 static void checkFirmwareUpdate() {
-  if (!g_wifi_ok || g_backend_url.length() == 0) return;
+  if (!g_wifi_ok || !usesHttpsBackend(g_backend_url.c_str())) return;
 
   String version;
   String md5;
@@ -342,6 +343,7 @@ static void checkFirmwareUpdate() {
     HTTPClient http;
     WiFiClientSecure tls;
     http.setTimeout(HTTP_TIMEOUT_MS);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     beginRequest(http, tls, g_backend_url + "/api/firmware/manifest");
     http.addHeader("Authorization", String("Bearer ") + g_device_token);
     int code = http.GET();
@@ -372,6 +374,7 @@ static void checkFirmwareUpdate() {
   HTTPClient http;
   WiFiClientSecure tls;
   http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   beginRequest(http, tls, g_backend_url + "/api/firmware/latest.bin");
   http.addHeader("Authorization", String("Bearer ") + g_device_token);
   int code = http.GET();
