@@ -330,8 +330,8 @@ static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &
   }
 }
 
-// Pull-based OTA: compare the server manifest with FW_VERSION and flash the
-// published image when they differ. Update.end() rejects an MD5 mismatch, and
+// Pull-based OTA: flash only a version newer than FW_VERSION.
+// Update.end() rejects an MD5 mismatch, and
 // the old image keeps running unless the new one is fully written.
 static void checkFirmwareUpdate() {
   if (!g_wifi_ok || !usesHttpsBackend(g_backend_url.c_str())) return;
@@ -359,7 +359,7 @@ static void checkFirmwareUpdate() {
     md5 = String(manifest["md5"] | "");
     expectedSize = manifest["size"] | 0;
   }
-  if (version.length() == 0 || version == FW_VERSION || md5.length() != 32 || expectedSize <= 0) {
+  if (!isNewerFirmwareVersion(version.c_str(), FW_VERSION) || md5.length() != 32 || expectedSize <= 0) {
     return;
   }
 

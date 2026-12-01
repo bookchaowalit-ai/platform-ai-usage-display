@@ -9,4 +9,11 @@ int main() {
   assert(!usesHttpsBackend("http://relay.example/https://relay.example"));
   assert(!usesHttpsBackend("https://"));
   assert(!usesHttpsBackend(""));
+  assert(isNewerFirmwareVersion("2026.10.11.10", "2026.10.11.2"));
+  assert(isNewerFirmwareVersion("2027.1.1.0", "2026.12.31.9"));
+  assert(!isNewerFirmwareVersion("2026.10.11.1", "2026.10.11.2"));
+  assert(!isNewerFirmwareVersion("2026.10.11.2", "2026.10.11.2"));
+  assert(!isNewerFirmwareVersion("2026.10.11.2-preview", "2026.10.11.2"));
+  assert(!isNewerFirmwareVersion("2026.10.11", "2026.10.11.2"));
+  assert(!isNewerFirmwareVersion("2026.10.11.42949672960", "2026.10.11.2"));
 }

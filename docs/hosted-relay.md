@@ -60,7 +60,7 @@ backend; the board can stay on any USB power source.
   OTA images are built with empty secrets, so they contain no credentials and
   keep the stored values.
 - About 30 s after boot and then every `OTA_CHECK_MS` (default 1 h), the board
-  checks `GET /api/firmware/manifest` over certificate-validated HTTPS. When `version` differs from
+  checks `GET /api/firmware/manifest` over certificate-validated HTTPS. When `version` is newer than
   `FW_VERSION` it downloads `GET /api/firmware/latest.bin`, checks size and
   MD5, flashes the inactive OTA slot and restarts. A failed or partial
   download leaves the current firmware running.
@@ -73,7 +73,7 @@ backend; the board can stay on any USB power source.
 
 Release a new version:
 
-1. Bump `FW_VERSION` in `firmware/esp32-lvgl/version.h`.
+1. Bump `FW_VERSION` in `firmware/esp32-lvgl/version.h` using four numeric components, for example `2026.10.11.3`.
 2. Run `firmware/scripts/release-ota.sh` (builds with empty secrets and
    publishes using `RELAY_URL` / `RELAY_PUSH_TOKEN` from `backend/.env`).
 
@@ -82,3 +82,8 @@ continue to use the configured backend. The firmware trusts the HTTPS relay
 for image provenance and checks the manifest's size and MD5 for integrity.
 Test Wi-Fi and HTTP changes on the bench before publishing. An image that
 boots but cannot reach the network requires recovery by USB flash.
+
+When rolling the backend back to a revision that serves the legacy manifest and binary,
+point its `FIRMWARE_DIR` to an empty directory until the intended firmware release
+has been restored. Confirm the manifest endpoint returns 404 during the pause.
+This also protects boards running older firmware that accepts any different version.
