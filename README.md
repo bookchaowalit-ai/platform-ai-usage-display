@@ -133,3 +133,7 @@ with zero values.
 ## License
 
 MIT
+
+## ขั้นปฏิบัติรายบทบาท
+
+[คู่มือและหลักฐานของแต่ละขั้น](docs/lifecycle/APPLICATION-ROLE-ACTIONS.md)
