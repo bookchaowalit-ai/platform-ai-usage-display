@@ -1,0 +1,8 @@
+# Historical match across an empty relay token and the numeric max-age setting.
+ea42eac2a22595274da8f2cb1a884e18d38791b2:backend/.env.example:generic-api-key:80
+
+# Historical matches for the public Kimi CLI OAuth client identifier.
+# https://github.com/MoonshotAI/kimi-cli/blob/9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82/src/kimi_cli/auth/oauth.py
+d28a46912d6ed570ad7fb062762bf33469b70384:backend/src/adapters/kimi-subscription.ts:generic-api-key:17
+f138c166b69cbfc2408a6f102ad3a61606ee991b:backend/src/adapters/kimi-subscription.ts:generic-api-key:17
+5e82f24b37de91d6d3d39ebaa9b5315ef777bb0b:backend/src/adapters/subscription-quotas.ts:generic-api-key:30
