@@ -11,6 +11,7 @@ import type {
 } from "../types/usage.js";
 import { emptyUsage } from "../types/usage.js";
 import { TtlCache } from "./cache.js";
+import { computeInsights, type DisplaySignal } from "./insights.js";
 
 export interface ProviderAdapters {
   claude: UsageAdapter;
@@ -42,6 +43,7 @@ export class UsageService {
     private readonly adapters: ProviderAdapters,
     private readonly soloEmpire: SoloEmpireAdapter,
     private readonly subscriptionQuotas?: SubscriptionQuotaSource,
+    private readonly signalsSource?: () => Promise<DisplaySignal[]>,
   ) {
     this.cache = new TtlCache<UsageResponse>(config.cacheTtlSeconds * 1000);
   }
@@ -57,11 +59,14 @@ export class UsageService {
     }
 
     try {
-      const [providers, quotas] = await Promise.all([
+      const [providers, quotas, signals] = await Promise.all([
         this.collect(window, now),
         this.subscriptionQuotas
           ? this.subscriptionQuotas.fetchAll(now).catch(() => undefined)
           : Promise.resolve(undefined),
+        this.signalsSource
+          ? this.signalsSource().catch(() => [] as DisplaySignal[])
+          : Promise.resolve([] as DisplaySignal[]),
       ]);
       const response: UsageResponse = {
         window,
@@ -73,6 +78,7 @@ export class UsageService {
           ),
         ),
       };
+      response.insights = computeInsights(response.providers, now, signals);
       this.cache.set(cacheKey, response, undefined, now.getTime());
       this.lastGood.set(cacheKey, { at: now.getTime(), providers: response.providers });
       return response;

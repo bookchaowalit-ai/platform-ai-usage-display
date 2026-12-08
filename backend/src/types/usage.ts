@@ -1,4 +1,6 @@
 /** Display / API provider identifiers shown on the ESP32 cards. */
+import type { UsageInsights } from "../lib/insights.js";
+
 export type DisplayProvider = "claude" | "codex" | "grok" | "kimi" | "gemini";
 
 /** Lifecycle status for one provider row. */
@@ -48,6 +50,8 @@ export interface UsageResponse {
     ttl_seconds: number;
   };
   providers: ProviderUsage[];
+  /** Display hints for the Use next and Today tiles. */
+  insights?: UsageInsights;
 }
 
 export interface AdapterResult {

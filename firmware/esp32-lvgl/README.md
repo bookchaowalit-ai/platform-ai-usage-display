@@ -57,10 +57,9 @@ board can run from a 5V USB power bank without a computer.
 
 ## UI
 
-One-page 3×2 layout: **CLAUDE**, **CODEX**, **GROK**, **GEMINI**, **MUSE**,
-and a compact **STATUS** tile. The Codex card reads the main `codex` limit.
-**MUSE** is a placeholder for a future provider and shows `--` until the
-backend reports a `muse` provider. Gemini quota is supplied by the host-side
+One-page 3×2 layout: **CLAUDE**, **CODEX**, **GROK**, **GEMINI**, then the
+**USE NEXT** and **TODAY** tiles. The Codex card reads the main `codex` limit.
+Gemini quota is supplied by the host-side
 Antigravity bridge when its snapshot is available; otherwise the display shows -- and does not invent values.
 
 Each card shows:
@@ -82,6 +81,21 @@ screen prioritizes both subscription windows so you can use the allowance
 before either one resets. A provider that does not expose one of the windows
 shows `--%` and a dashed neutral track for that window instead of inventing a
 value. A known 0% window has a solid empty track.
+
+**USE NEXT** reads `insights.use_next` from the backend: the provider whose
+weekly quota would go most to waste at the current pace (remaining percent
+minus the share of the week still left), with its remaining percent and time
+to reset, and the next two below it. A provider whose 5h window is nearly used
+up drops to the bottom. Orange means the quota resets within two days with at
+least 20% left.
+
+**TODAY** shows the date and a clock taken from the backend's `generated_at`
+(no NTP needed), how fresh the data is (`LIVE 12s AGO`, orange `STALE` after
+3 minutes, red `OFFLINE`), the next quota reset of any provider, and up to two
+host signals from `insights.signals`. Signals come from a JSON file named by
+`SIGNALS_PATH` on the backend, for example
+`[{"label":"BACKUP","value":"OK","level":"ok"}]` (levels `ok`, `warn`, `error`;
+8 characters each). The clock redraws every minute on its own.
 
 Header shows **ONLINE** / **OFFLINE**. On backend failure the last successful
 numbers remain on screen with OFFLINE status. Refresh every 60 seconds; tap

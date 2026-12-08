@@ -83,6 +83,8 @@ export interface AppConfig {
   };
   /** Directory holding the OTA image (latest.bin + manifest.json). */
   firmwareDir: string;
+  /** Optional JSON array of host signals shown on the Today tile. */
+  signalsPath: string;
 }
 
 export function loadConfig(envOverrides: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -169,6 +171,7 @@ export function loadConfig(envOverrides: NodeJS.ProcessEnv = process.env): AppCo
       maxAgeSeconds: getInt("RELAY_MAX_AGE_SECONDS", 600),
     },
     firmwareDir: get("FIRMWARE_DIR", path.resolve(__dirname, "../firmware-dist")),
+    signalsPath: get("SIGNALS_PATH"),
   };
 }
 
