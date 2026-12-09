@@ -1,0 +1,12 @@
+# Installed by deploy/systemd/install-quota-timers.sh from
+# deploy/systemd/ai-usage-display-quota.timer.in; edit the template, not this copy.
+[Unit]
+Description=Refresh @PROVIDER@ quota snapshot every 60s
+
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

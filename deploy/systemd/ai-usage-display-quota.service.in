@@ -1,0 +1,11 @@
+# Installed by deploy/systemd/install-quota-timers.sh from
+# deploy/systemd/ai-usage-display-quota.service.in; edit the template, not this copy.
+[Unit]
+Description=Export @PROVIDER@ quota snapshot for AI usage display
+
+[Service]
+Type=oneshot
+WorkingDirectory=@BACKEND_DIR@
+Environment=PATH=%h/.local/bin:@NODE_DIR@:/usr/local/bin:/usr/bin:/bin
+ExecStart=@NODE_DIR@/node scripts/export-@PROVIDER@-quota.mjs
+TimeoutStartSec=90
