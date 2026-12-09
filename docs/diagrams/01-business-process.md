@@ -63,3 +63,7 @@ Sources: `PRODUCT.md`, `docs/UPGRADE-PLAN.md`
 ## Open questions
 
 - relay ที่ Railway รัน commit ไหนอยู่ตอนนี้ (บันทึกไม่ได้เพราะไม่มี Git source)
+
+## ขั้นส่งต่องานตามบทบาท
+
+ดูจุดเริ่มงาน ผลที่ต้องตรวจ และเงื่อนไขพักใน [คู่มือส่งต่องาน](../lifecycle/ROLE-HANDOFFS.md)

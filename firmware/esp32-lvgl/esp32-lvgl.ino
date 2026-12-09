@@ -21,6 +21,7 @@
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <Update.h>
+#include "ota_transport.h"
 #include "root_ca.h"
 #include "version.h"
 #include <SPI.h>
@@ -116,16 +117,13 @@ struct ProviderCard {
   bool has_quota;
 };
 
-static const int PROVIDER_COUNT = 5;
+static const int PROVIDER_COUNT = 4;
 static const char CODEX_MAIN_LIMIT_PREFIX[] = "codex.";
-// MUSE is a placeholder for a future provider: the backend does not report
-// "muse" yet, so the card stays on its unavailable defaults.
 ProviderCard cards[PROVIDER_COUNT] = {
   {"CLAUDE", "claude", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
   {"CODEX", "codex", CODEX_MAIN_LIMIT_PREFIX, 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
   {"GROK", "grok", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
   {"GEMINI", "gemini", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
-  {"MUSE", "muse", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
 };
 
 bool g_online = false;
@@ -133,6 +131,34 @@ bool g_wifi_ok = false;
 unsigned long g_last_fetch_ms = 0;
 int64_t g_server_now_epoch = 0;
 char g_last_error[64] = "";
+// Server time anchor: the clock runs from the backend's generated_at, so the
+// display needs no NTP server.
+unsigned long g_server_epoch_at_ms = 0;
+int g_relay_age_seconds = -1;
+
+// Backend "insights": which AI to use next, the next quota reset and up to
+// two host signals (for example the nightly backup).
+struct UseNextEntry {
+  char provider[12];
+  float remaining;
+  float hours;
+};
+static const int USE_NEXT_MAX = 3;
+UseNextEntry g_use_next[USE_NEXT_MAX];
+int g_use_next_count = 0;
+
+struct DisplaySignal {
+  char label[10];
+  char value[10];
+  char level[8];
+};
+static const int SIGNAL_MAX = 2;
+DisplaySignal g_signals[SIGNAL_MAX];
+int g_signal_count = 0;
+
+char g_next_reset_provider[12] = "";
+char g_next_reset_window[8] = "";
+char g_next_reset_at[32] = "";
 
 // ---------- helpers ----------
 static bool isLeapYear(int year) {
@@ -283,6 +309,43 @@ static void loadDeviceConfig() {
   prefs.end();
 }
 
+static void copyText(char *out, size_t len, const char *value) {
+  strncpy(out, value ? value : "", len - 1);
+  out[len - 1] = '\0';
+}
+
+static void parseInsights(JsonObject insights) {
+  g_use_next_count = 0;
+  g_signal_count = 0;
+  g_next_reset_provider[0] = '\0';
+  g_next_reset_window[0] = '\0';
+  g_next_reset_at[0] = '\0';
+  if (insights.isNull()) return;
+
+  for (JsonObject e : insights["use_next"].as<JsonArray>()) {
+    if (g_use_next_count >= USE_NEXT_MAX) break;
+    UseNextEntry &u = g_use_next[g_use_next_count++];
+    copyText(u.provider, sizeof(u.provider), e["provider"] | "");
+    u.remaining = e["remaining_percent"] | 0.0f;
+    u.hours = e["hours_to_reset"].isNull() ? -1.0f : e["hours_to_reset"].as<float>();
+  }
+
+  JsonObject next = insights["next_reset"].as<JsonObject>();
+  if (!next.isNull()) {
+    copyText(g_next_reset_provider, sizeof(g_next_reset_provider), next["provider"] | "");
+    copyText(g_next_reset_window, sizeof(g_next_reset_window), next["window"] | "");
+    copyText(g_next_reset_at, sizeof(g_next_reset_at), next["resets_at"] | "");
+  }
+
+  for (JsonObject sig : insights["signals"].as<JsonArray>()) {
+    if (g_signal_count >= SIGNAL_MAX) break;
+    DisplaySignal &d = g_signals[g_signal_count++];
+    copyText(d.label, sizeof(d.label), sig["label"] | "");
+    copyText(d.value, sizeof(d.value), sig["value"] | "");
+    copyText(d.level, sizeof(d.level), sig["level"] | "ok");
+  }
+}
+
 // ---------- networking ----------
 static bool ensureWifi() {
   if (WiFi.status() == WL_CONNECTED) {
@@ -320,7 +383,7 @@ static void drawUi();
 // HTTPS (hosted relay) verifies the server against the bundled Let's Encrypt
 // roots; plain http:// stays available for a LAN backend.
 static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &url) {
-  if (url.startsWith("https://")) {
+  if (usesHttpsBackend(url.c_str())) {
     tls.setCACert(ISRG_ROOT_CA_BUNDLE);
     tls.setTimeout(HTTP_TIMEOUT_MS / 1000);
     http.begin(tls, url);
@@ -329,11 +392,11 @@ static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &
   }
 }
 
-// Pull-based OTA: compare the server manifest with FW_VERSION and flash the
-// published image when they differ. Update.end() rejects an MD5 mismatch, and
+// Pull-based OTA: flash only a version newer than FW_VERSION.
+// Update.end() rejects an MD5 mismatch, and
 // the old image keeps running unless the new one is fully written.
 static void checkFirmwareUpdate() {
-  if (!g_wifi_ok || g_backend_url.length() == 0) return;
+  if (!g_wifi_ok || !usesHttpsBackend(g_backend_url.c_str())) return;
 
   String version;
   String md5;
@@ -342,6 +405,7 @@ static void checkFirmwareUpdate() {
     HTTPClient http;
     WiFiClientSecure tls;
     http.setTimeout(HTTP_TIMEOUT_MS);
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     beginRequest(http, tls, g_backend_url + "/api/firmware/manifest");
     http.addHeader("Authorization", String("Bearer ") + g_device_token);
     int code = http.GET();
@@ -357,7 +421,7 @@ static void checkFirmwareUpdate() {
     md5 = String(manifest["md5"] | "");
     expectedSize = manifest["size"] | 0;
   }
-  if (version.length() == 0 || version == FW_VERSION || md5.length() != 32 || expectedSize <= 0) {
+  if (!isNewerFirmwareVersion(version.c_str(), FW_VERSION) || md5.length() != 32 || expectedSize <= 0) {
     return;
   }
 
@@ -372,6 +436,7 @@ static void checkFirmwareUpdate() {
   HTTPClient http;
   WiFiClientSecure tls;
   http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   beginRequest(http, tls, g_backend_url + "/api/firmware/latest.bin");
   http.addHeader("Authorization", String("Bearer ") + g_device_token);
   int code = http.GET();
@@ -439,7 +504,7 @@ static bool fetchUsage() {
 
   // Five providers plus quota windows can exceed 4 KB. Keep the document on
   // heap so the network task stack remains safe.
-  DynamicJsonDocument doc(12288);
+  DynamicJsonDocument doc(16384);
   DeserializationError err = deserializeJson(doc, payload);
   if (err || doc.overflowed()) {
     g_online = false;
@@ -451,7 +516,9 @@ static bool fetchUsage() {
   const char *generatedAt = doc["generated_at"] | "";
   if (parseIsoUtcEpoch(generatedAt, generatedEpoch)) {
     g_server_now_epoch = generatedEpoch;
+    g_server_epoch_at_ms = millis();
   }
+  g_relay_age_seconds = doc["relay"]["age_seconds"] | -1;
 
   JsonArray providers = doc["providers"].as<JsonArray>();
   if (providers.isNull()) {
@@ -564,6 +631,8 @@ static bool fetchUsage() {
     }
   }
 
+  parseInsights(doc["insights"].as<JsonObject>());
+
   g_online = true;
   g_last_error[0] = '\0';
   g_last_fetch_ms = millis();
@@ -660,15 +729,154 @@ static void drawProviderTile(const ProviderCard &c, int x, int y, int w, int h) 
   tft.drawString(quotaStateLabel(c), x + w / 2, y + 91, 1);
 }
 
-static void drawStatusTile(int x, int y, int w, int h) {
-  drawTilePanel("STATUS", x, y, w, h);
-  tft.setTextColor(g_online ? UI_GREEN : TFT_RED, UI_PANEL);
-  tft.drawString(g_online ? "ONLINE" : "OFFLINE", x + w / 2, y + 29, 2);
+static const char *providerTitle(const char *key) {
+  for (int i = 0; i < PROVIDER_COUNT; i++) {
+    if (strcmp(cards[i].provider_key, key) == 0) return cards[i].title;
+  }
+  return key;
+}
+
+static void formatHoursLeft(float hours, char *out, size_t len) {
+  if (hours < 0.0f) snprintf(out, len, "--");
+  else if (hours < 48.0f) snprintf(out, len, "%.0fh", hours);
+  else snprintf(out, len, "%.0fd", hours / 24.0f);
+}
+
+// Quota that resets within two days and still has a fair share left is the
+// quota most likely to go to waste: show it in orange.
+static bool useSoon(const UseNextEntry &u) {
+  return u.hours >= 0.0f && u.hours <= 48.0f && u.remaining >= 20.0f;
+}
+
+static void drawUseNextTile(int x, int y, int w, int h) {
+  drawTilePanel("USE NEXT", x, y, w, h);
+  tft.setTextDatum(TC_DATUM);
+  if (g_use_next_count == 0) {
+    tft.setTextColor(UI_MUTED, UI_PANEL);
+    tft.drawString("NO DATA", x + w / 2, y + 45, 2);
+    return;
+  }
+
+  const UseNextEntry &top = g_use_next[0];
+  const char *name = providerTitle(top.provider);
+  tft.setTextColor(useSoon(top) ? TFT_ORANGE : UI_GREEN, UI_PANEL);
+  // Font 4 when the name fits the tile, otherwise font 2.
+  tft.drawString(name, x + w / 2, y + 26, tft.textWidth(name, 4) <= w - 8 ? 4 : 2);
+
+  char left[8];
+  char line[24];
+  formatHoursLeft(top.hours, left, sizeof(left));
+  snprintf(line, sizeof(line), "%.0f%% LEFT, %s", top.remaining, left);
   tft.setTextColor(TFT_WHITE, UI_PANEL);
-  tft.drawString("5 AI", x + w / 2, y + 51, 2);
-  tft.setTextColor(UI_MUTED, UI_PANEL);
-  tft.drawString("SYNC 60s", x + w / 2, y + 73, 1);
-  tft.drawString(g_last_error[0] ? "RETRY" : "TAP REFRESH", x + w / 2, y + 91, 1);
+  tft.drawString(line, x + w / 2, y + 53, 1);
+
+  for (int i = 1; i < g_use_next_count && i < 3; i++) {
+    const UseNextEntry &u = g_use_next[i];
+    formatHoursLeft(u.hours, left, sizeof(left));
+    snprintf(line, sizeof(line), "%s %.0f%% %s", providerTitle(u.provider), u.remaining, left);
+    tft.setTextColor(useSoon(u) ? TFT_ORANGE : UI_MUTED, UI_PANEL);
+    tft.drawString(line, x + w / 2, y + 56 + i * 13, 1);
+  }
+}
+
+// Civil date from days since 1970-01-01 (H. Hinnant's algorithm).
+static void civilFromDays(int64_t z, int &year, int &month, int &day) {
+  z += 719468;
+  const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = static_cast<unsigned>(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  day = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
+  month = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
+  year = static_cast<int>(yoe) + static_cast<int>(era) * 400 + (month <= 2);
+}
+
+static bool localNow(int64_t &localEpoch) {
+  if (g_server_now_epoch <= 0) return false;
+  localEpoch = g_server_now_epoch +
+    static_cast<int64_t>((millis() - g_server_epoch_at_ms) / 1000UL) +
+    static_cast<int64_t>(TIMEZONE_OFFSET_MINUTES) * 60;
+  return true;
+}
+
+static int g_today_x = 0, g_today_y = 0, g_today_w = 0, g_today_h = 0;
+static int g_today_drawn_minute = -1;
+
+static void drawTodayTile(int x, int y, int w, int h) {
+  g_today_x = x; g_today_y = y; g_today_w = w; g_today_h = h;
+  static const char *WEEKDAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+
+  int64_t local = 0;
+  char title[16] = "TODAY";
+  char clock[8] = "--:--";
+  if (localNow(local)) {
+    const int64_t days = local >= 0 ? local / 86400 : (local - 86399) / 86400;
+    const int64_t secs = local - days * 86400;
+    int year, month, day;
+    civilFromDays(days, year, month, day);
+    snprintf(title, sizeof(title), "%s %02d/%02d", WEEKDAYS[((days % 7) + 11) % 7], day, month);
+    snprintf(clock, sizeof(clock), "%02d:%02d", static_cast<int>(secs / 3600), static_cast<int>((secs % 3600) / 60));
+    g_today_drawn_minute = static_cast<int>(secs / 60);
+  }
+
+  drawTilePanel(title, x, y, w, h);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TFT_WHITE, UI_PANEL);
+  tft.drawString(clock, x + w / 2, y + 26, 4);
+
+  // Data freshness: relay age plus time since the last good fetch.
+  char line[24];
+  uint16_t color = UI_GREEN;
+  if (!g_online) {
+    snprintf(line, sizeof(line), g_last_error[0] ? "OFFLINE %s" : "OFFLINE", g_last_error);
+    color = TFT_RED;
+  } else {
+    const long age = (g_relay_age_seconds > 0 ? g_relay_age_seconds : 0) +
+      static_cast<long>((millis() - g_last_fetch_ms) / 1000UL);
+    if (age < 180) {
+      snprintf(line, sizeof(line), "LIVE %lds AGO", age);
+    } else {
+      snprintf(line, sizeof(line), "STALE %ldm", age / 60);
+      color = TFT_ORANGE;
+    }
+  }
+  tft.setTextColor(color, UI_PANEL);
+  tft.drawString(line, x + w / 2, y + 53, 1);
+
+  int lineY = y + 66;
+  if (g_next_reset_provider[0]) {
+    char date[8];
+    char time[8];
+    formatResetLocal(g_next_reset_at, date, sizeof(date), time, sizeof(time));
+    snprintf(line, sizeof(line), "R %s %s %s", providerTitle(g_next_reset_provider), g_next_reset_window, time);
+    tft.setTextColor(UI_MUTED, UI_PANEL);
+    tft.drawString(line, x + w / 2, lineY, 1);
+    lineY += 12;
+  }
+
+  for (int i = 0; i < g_signal_count && lineY <= y + h - 10; i++) {
+    const DisplaySignal &d = g_signals[i];
+    const uint16_t c = strcmp(d.level, "error") == 0 ? TFT_RED :
+      (strcmp(d.level, "warn") == 0 ? TFT_ORANGE : UI_GREEN);
+    snprintf(line, sizeof(line), "%s %s", d.label, d.value);
+    tft.setTextColor(c, UI_PANEL);
+    tft.drawString(line, x + w / 2, lineY, 1);
+    lineY += 12;
+  }
+}
+
+// Redraw only the Today tile when the minute changes, so the clock keeps time
+// between the 60 s data refreshes without a full-screen redraw.
+static void refreshClockIfNeeded() {
+  if (g_today_w == 0) return;
+  int64_t local = 0;
+  if (!localNow(local)) return;
+  const int64_t days = local >= 0 ? local / 86400 : (local - 86399) / 86400;
+  const int minute = static_cast<int>((local - days * 86400) / 60);
+  if (minute != g_today_drawn_minute) {
+    drawTodayTile(g_today_x, g_today_y, g_today_w, g_today_h);
+  }
 }
 
 static void drawUi() {
@@ -681,7 +889,7 @@ static void drawUi() {
   tft.setTextColor(g_online ? UI_GREEN : TFT_RED, TFT_BLACK);
   tft.drawString(g_online ? "ONLINE" : "OFFLINE", SCREEN_WIDTH - 5, 3, 2);
 
-  // One-page 3x2 grid: five providers plus a compact backend status tile.
+  // One-page 3x2 grid: four providers, then the Use next and Today tiles.
   const int columns = 3;
   const int top = 25;
   const int w = 102;
@@ -702,12 +910,8 @@ static void drawUi() {
     );
   }
 
-  drawStatusTile(
-    x0 + 2 * (w + gap),
-    y0 + (h + gap),
-    w,
-    h
-  );
+  drawUseNextTile(x0 + 1 * (w + gap), y0 + (h + gap), w, h);
+  drawTodayTile(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
 }
 
 #if USE_LVGL
@@ -828,6 +1032,8 @@ void loop() {
     lastOtaCheck = millis();
     checkFirmwareUpdate();
   }
+
+  refreshClockIfNeeded();
 
   if (millis() - g_last_fetch_ms >= USAGE_REFRESH_MS) {
     bool ok = fetchUsage();

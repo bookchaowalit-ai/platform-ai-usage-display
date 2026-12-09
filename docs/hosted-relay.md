@@ -60,22 +60,30 @@ backend; the board can stay on any USB power source.
   OTA images are built with empty secrets, so they contain no credentials and
   keep the stored values.
 - About 30 s after boot and then every `OTA_CHECK_MS` (default 1 h), the board
-  reads `GET /api/firmware/manifest`. When `version` differs from
+  checks `GET /api/firmware/manifest` over certificate-validated HTTPS. When `version` is newer than
   `FW_VERSION` it downloads `GET /api/firmware/latest.bin`, checks size and
   MD5, flashes the inactive OTA slot and restarts. A failed or partial
   download leaves the current firmware running.
 - Both firmware routes need the device token. Publishing (`POST /api/firmware`)
   needs the relay push token, accepts only ESP32 images (magic byte `0xE9`)
   up to 2 MB, and verifies the `X-Firmware-MD5` header. The hosted service
-  stores the image under `FIRMWARE_DIR` (a Railway volume at `/data/firmware`).
+  commits manifest and image together in `release.bin` under `FIRMWARE_DIR`
+  (a Railway volume at `/data/firmware`). A matching legacy pair is served
+  until the first publication in the new format.
 
 Release a new version:
 
-1. Bump `FW_VERSION` in `firmware/esp32-lvgl/version.h`.
+1. Bump `FW_VERSION` in `firmware/esp32-lvgl/version.h` using four numeric components, for example `2026.10.11.3`.
 2. Run `firmware/scripts/release-ota.sh` (builds with empty secrets and
    publishes using `RELAY_URL` / `RELAY_PUSH_TOKEN` from `backend/.env`).
 
-The board picks it up within an hour, or immediately after a power cycle.
-There is no automatic rollback: an image that boots but cannot reach the
-network needs a USB flash, so test a release on the bench first when it
-touches Wi-Fi or HTTP code.
+Use USB to update a board configured for a plain HTTP LAN backend. LAN quota requests
+continue to use the configured backend. The firmware trusts the HTTPS relay
+for image provenance and checks the manifest's size and MD5 for integrity.
+Test Wi-Fi and HTTP changes on the bench before publishing. An image that
+boots but cannot reach the network requires recovery by USB flash.
+
+When rolling the backend back to a revision that serves the legacy manifest and binary,
+point its `FIRMWARE_DIR` to an empty directory until the intended firmware release
+has been restored. Confirm the manifest endpoint returns 404 during the pause.
+This also protects boards running older firmware that accepts any different version.

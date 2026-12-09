@@ -11,6 +11,7 @@ import { LocalSubscriptionQuotaAdapter } from "./adapters/subscription-quotas.js
 import { UsageService } from "./lib/usage-service.js";
 import { RelayStore } from "./lib/relay-store.js";
 import { FirmwareStore } from "./lib/firmware-store.js";
+import { readSignals } from "./lib/insights.js";
 import { reportError } from "./lib/error-reporter.js";
 import {
   createFirmwareBinaryHandler,
@@ -164,6 +165,7 @@ function probeRoutes(config: AppConfig): RouteDef[] {
     adapters,
     soloEmpire,
     subscriptionQuotas,
+    config.signalsPath ? () => readSignals(config.signalsPath) : undefined,
   );
 
   return buildRoutes({

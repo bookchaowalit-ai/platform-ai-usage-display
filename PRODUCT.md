@@ -21,9 +21,10 @@ The owner only. There are no other users and no revenue.
 - Relay mode (`RELAY_MODE=server`): the host pushes its computed payload to a
   hosted copy that holds no provider credentials; the hosted copy also serves
   OTA firmware images to the board.
-- Firmware (`firmware/esp32-lvgl/`): quota dashboard, NVS-stored secrets,
-  HTTPS to the relay, pull-based OTA updates. Built and flashed by hand with
-  Arduino tooling; CI only checks that `secrets.h` is never committed.
+- Firmware (`firmware/esp32-lvgl/`): quota dashboard, NVS-stored secrets and
+  pull-based OTA over certificate-validated HTTPS. Arduino tooling builds the
+  sketch for USB flashing. CI checks the OTA transport policy and ensures
+  `secrets.h` stays outside Git.
 - Tests: Vitest suites under `backend/tests/` (adapters, auth, cache, routes,
   relay, firmware store, route access, Sentry scrub, error handling). They use
   fakes and local servers, never live provider APIs.

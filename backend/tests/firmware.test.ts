@@ -4,9 +4,10 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "../src/server.js";
 import { loadConfig } from "../src/config.js";
+import { FirmwareStore } from "../src/lib/firmware-store.js";
 
 const DEVICE = "fw-device-token";
 const PUSH = "fw-push-token";
@@ -94,5 +95,90 @@ describe("firmware OTA routes (relay mode)", () => {
     const bin = await call(port, "GET", "/api/firmware/latest.bin", device);
     expect(bin.status).toBe(200);
     expect(bin.body.equals(image)).toBe(true);
+  });
+
+  it("keeps serving the previous release when publication cannot commit", async () => {
+    const updatedImage = Buffer.concat([image, Buffer.from([8])]);
+    const authorized = { Authorization: `Bearer ${PUSH}` };
+    const previous = await publish(
+      { ...authorized, "X-Firmware-Version": "1.0.0", "X-Firmware-MD5": md5(image) },
+      image,
+    );
+    expect(previous.status).toBe(200);
+
+    const move = fs.renameSync;
+    const commit = vi.spyOn(fs, "renameSync").mockImplementation((source, destination) => {
+      if (["manifest.json", "release.bin"].includes(path.basename(String(destination)))) {
+        throw Object.assign(new Error("publication interrupted"), { code: "EIO" });
+      }
+      move(source, destination);
+    });
+    const next = { ...authorized, "X-Firmware-Version": "1.0.1", "X-Firmware-MD5": md5(updatedImage) };
+    try {
+      expect((await publish(next, updatedImage)).status).toBe(400);
+      expect(commit).toHaveBeenCalled();
+    } finally {
+      commit.mockRestore();
+    }
+
+    const manifest = await call(port, "GET", "/api/firmware/manifest", device);
+    expect(manifest.status).toBe(200);
+    expect(manifest.body).toEqual(previous.body);
+    const binary = await call(port, "GET", "/api/firmware/latest.bin", device);
+    expect(binary.status).toBe(200);
+    expect(binary.body).toEqual(image);
+    expect(fs.readdirSync(dir)).toEqual(["release.bin"]);
+
+    expect((await publish(next, updatedImage)).status).toBe(200);
+    expect((await call(port, "GET", "/api/firmware/latest.bin", device)).body).toEqual(updatedImage);
+  });
+});
+
+describe("firmware releases on disk", () => {
+  const image = Buffer.from([0xe9, 1, 2, 3]);
+  const legacyManifest = {
+    version: "1.0.0",
+    size: image.length,
+    md5: md5(image),
+    sha256: createHash("sha256").update(image).digest("hex"),
+    uploaded_at: "2026-10-11T00:00:00.000Z",
+  };
+  let dir: string;
+  let store: FirmwareStore;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "fw-legacy-"));
+    store = new FirmwareStore(dir);
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(legacyManifest));
+    fs.writeFileSync(path.join(dir, "latest.bin"), image);
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("serves an existing legacy pair until the first successful publish", () => {
+    expect(store.manifest()).toEqual(legacyManifest);
+    expect(store.binary()).toEqual(image);
+
+    const updatedImage = Buffer.from([0xe9, 4, 5, 6]);
+    expect(store.publish("1.0.1", md5(updatedImage), updatedImage)).toEqual(store.manifest());
+    expect(store.manifest()?.version).toBe("1.0.1");
+    expect(store.binary()).toEqual(updatedImage);
+    expect(fs.readFileSync(path.join(dir, "latest.bin"))).toEqual(image);
+  });
+
+  it("rejects mismatched legacy files even when the image size is unchanged", () => {
+    fs.writeFileSync(path.join(dir, "latest.bin"), Buffer.from([0xe9, 4, 5, 6]));
+    expect(store.manifest()).toBeNull();
+    expect(store.binary()).toBeNull();
+  });
+
+  it("rejects a truncated current release without serving old legacy firmware", () => {
+    store.publish("1.0.1", md5(image), image);
+    const file = path.join(dir, "release.bin");
+    fs.truncateSync(file, fs.statSync(file).size - 1);
+    expect(store.manifest()).toBeNull();
+    expect(store.binary()).toBeNull();
   });
 });

@@ -18,7 +18,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 SKETCH="$WORK/esp32-lvgl"
 mkdir -p "$SKETCH" "$WORK/out"
-cp "$SKETCH_SRC/esp32-lvgl.ino" "$SKETCH_SRC/root_ca.h" "$SKETCH_SRC/version.h" "$SKETCH_SRC/User_Setup.h" "$SKETCH/"
+cp "$SKETCH_SRC/esp32-lvgl.ino" "$SKETCH_SRC/root_ca.h" "$SKETCH_SRC/ota_transport.h" \
+  "$SKETCH_SRC/version.h" "$SKETCH_SRC/User_Setup.h" "$SKETCH/"
 cp "$SKETCH_SRC/config.h.example" "$SKETCH/config.h"
 cat > "$SKETCH/secrets.h" <<'H'
 #pragma once
