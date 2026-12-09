@@ -129,6 +129,7 @@ with zero values.
 | [docs/docker-autostart.md](docs/docker-autostart.md) | Docker background service and reboot auto-start |
 | [docs/gemini-antigravity.md](docs/gemini-antigravity.md) | Gemini quota bridge from authenticated Antigravity CLI |
 | [docs/claude-code-quota.md](docs/claude-code-quota.md) | Claude Code quota bridge and reset timestamps |
+| [docs/host-quota-timers.md](docs/host-quota-timers.md) | Host quota timers (Claude, Gemini, Grok): install and check |
 
 ## License
 

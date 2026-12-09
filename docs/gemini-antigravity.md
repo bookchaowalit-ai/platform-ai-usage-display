@@ -29,21 +29,21 @@ Default output:
 
 ## Automatic refresh
 
-This setup uses these user-level units on the host:
+A systemd user timer runs the exporter every 60 seconds. Install it from this
+repository:
 
-    ~/.config/systemd/user/ai-usage-display-gemini-quota.service
-    ~/.config/systemd/user/ai-usage-display-gemini-quota.timer
+    deploy/systemd/install-quota-timers.sh gemini
 
-Enable and inspect them:
+Inspect it:
 
-    systemctl --user daemon-reload
-    systemctl --user enable --now ai-usage-display-gemini-quota.timer
     systemctl --user status ai-usage-display-gemini-quota.timer
     systemctl --user start ai-usage-display-gemini-quota.service
 
 For refresh after reboot before an interactive login:
 
     sudo loginctl enable-linger "$USER"
+
+See [host-quota-timers.md](./host-quota-timers.md).
 
 The timer runs every 60 seconds. If Antigravity is logged out or unavailable,
 the exporter reports the failure in the systemd journal; the backend can

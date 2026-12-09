@@ -20,18 +20,18 @@ Claude OAuth tokens, prompts, responses, or session content.
 
 ## Automatic refresh
 
-This host has a user-level timer:
+A systemd user timer runs the exporter every 60 seconds. Install it from this
+repository:
 
-    ~/.config/systemd/user/ai-usage-display-claude-quota.service
-    ~/.config/systemd/user/ai-usage-display-claude-quota.timer
+    deploy/systemd/install-quota-timers.sh claude
 
 Inspect it with:
 
     systemctl --user status ai-usage-display-claude-quota.timer
     systemctl --user start ai-usage-display-claude-quota.service
 
-The timer refreshes every 60 seconds. If the host CLI temporarily returns no
-quota rows, the exporter leaves the last valid snapshot in place.
+If the host CLI temporarily returns no quota rows, the exporter leaves the
+last valid snapshot in place. See [host-quota-timers.md](./host-quota-timers.md).
 
 ## Docker wiring
 
