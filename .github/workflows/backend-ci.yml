@@ -45,5 +45,44 @@ jobs:
           g++ -std=c++11 -Wall -Wextra -Werror firmware/tests/ota_transport_test.cpp -o "$RUNNER_TEMP/ota-transport-test"
           "$RUNNER_TEMP/ota-transport-test"
 
+  firmware-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Arduino CLI
+        working-directory: ${{ runner.temp }}
+        env:
+          ARDUINO_CLI_VERSION: 1.5.1
+          ARDUINO_CLI_SHA256: 28a8e119c498a25607821c36cb2dc49e8463941b261a0d99091baa7bc692dd2b
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output arduino-cli.tar.gz \
+            "https://github.com/arduino/arduino-cli/releases/download/v${ARDUINO_CLI_VERSION}/arduino-cli_${ARDUINO_CLI_VERSION}_Linux_64bit.tar.gz"
+          printf '%s  arduino-cli.tar.gz\n' "$ARDUINO_CLI_SHA256" | sha256sum --check
+          mkdir arduino-bin
+          tar -xzf arduino-cli.tar.gz -C arduino-bin arduino-cli
+          printf '%s\n' "$RUNNER_TEMP/arduino-bin" >> "$GITHUB_PATH"
+          {
+            printf 'ARDUINO_DIRECTORIES_DATA=%s/arduino-data\n' "$RUNNER_TEMP"
+            printf 'ARDUINO_DIRECTORIES_DOWNLOADS=%s/arduino-downloads\n' "$RUNNER_TEMP"
+            printf 'ARDUINO_DIRECTORIES_USER=%s/arduino-user\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
+      - name: Install ESP32 core and libraries
+        run: |
+          esp32_index=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$esp32_index"
+          arduino-cli core install --additional-urls "$esp32_index" esp32:esp32@3.3.11
+          arduino-cli lib install --no-deps \
+            'TFT_eSPI@2.5.43' 'XPT2046_Touchscreen@1.4.0' 'ArduinoJson@6.21.4' 'lvgl@8.3.11'
+          cp firmware/esp32-lvgl/User_Setup.h "$ARDUINO_DIRECTORIES_USER/libraries/TFT_eSPI/User_Setup.h"
+      - name: Build OTA image
+        run: firmware/scripts/release-ota.sh --build
+
   security:
     uses: bookchaowalit/platform-ci-workflows/.github/workflows/security.yml@493a7f5c322219e61245cf17f1fa34de2c35a22b # v1.6.6
