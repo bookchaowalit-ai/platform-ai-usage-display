@@ -21,6 +21,7 @@
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <Update.h>
+#include <mbedtls/sha256.h>
 #include "ota_transport.h"
 #include "root_ca.h"
 #include "version.h"
@@ -65,6 +66,12 @@
 #define TOUCH_INVERT_X            0
 #define TOUCH_INVERT_Y            0
 #define TIMEZONE_OFFSET_MINUTES   420
+#endif
+
+// 1 lets a LAN development build take OTA images over plain http:// (no TLS, so anyone on the
+// network could serve one). Release builds keep 0: OTA only from an HTTPS backend.
+#ifndef OTA_ALLOW_INSECURE_HTTP
+#define OTA_ALLOW_INSECURE_HTTP   0
 #endif
 
 #ifndef TIMEZONE_OFFSET_MINUTES
@@ -392,14 +399,17 @@ static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &
   }
 }
 
-// Pull-based OTA: flash only a version newer than FW_VERSION.
-// Update.end() rejects an MD5 mismatch, and
-// the old image keeps running unless the new one is fully written.
+// Pull-based OTA: only from an HTTPS backend (see OTA_ALLOW_INSECURE_HTTP), only a version newer
+// than FW_VERSION, and only an image whose SHA-256 matches the one the manifest published over that
+// same HTTPS connection. Update.end() also checks the MD5, and the old image keeps running unless
+// the new one is fully written and verified. The image itself is not signed: whoever controls the
+// backend (or its publish token) can still ship firmware; see firmware/esp32-lvgl/README.md.
 static void checkFirmwareUpdate() {
-  if (!g_wifi_ok || !usesHttpsBackend(g_backend_url.c_str())) return;
+  if (!g_wifi_ok || !otaTransportAllowed(g_backend_url.c_str(), OTA_ALLOW_INSECURE_HTTP)) return;
 
   String version;
   String md5;
+  String sha256;
   int expectedSize = 0;
   {
     HTTPClient http;
@@ -419,9 +429,11 @@ static void checkFirmwareUpdate() {
     if (err) return;
     version = String(manifest["version"] | "");
     md5 = String(manifest["md5"] | "");
+    sha256 = String(manifest["sha256"] | "");
     expectedSize = manifest["size"] | 0;
   }
-  if (!isNewerFirmwareVersion(version.c_str(), FW_VERSION) || md5.length() != 32 || expectedSize <= 0) {
+  if (!isNewerFirmwareVersion(version.c_str(), FW_VERSION) || md5.length() != 32 || !isSha256Hex(sha256.c_str())
+      || expectedSize <= 0) {
     return;
   }
 
@@ -446,9 +458,42 @@ static void checkFirmwareUpdate() {
     return;
   }
   Update.setMD5(md5.c_str());
-  size_t written = Update.writeStream(*http.getStreamPtr());
+  // Hash while writing; the image is committed only if the SHA-256 matches the manifest.
+  auto *stream = http.getStreamPtr();
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  static uint8_t chunk[1024];
+  size_t written = 0;
+  bool streamed = true;
+  unsigned long lastData = millis();
+  while (written < (size_t)expectedSize) {
+    size_t available = stream->available();
+    if (available == 0) {
+      if (!http.connected() || millis() - lastData > HTTP_TIMEOUT_MS) {
+        streamed = false;
+        break;
+      }
+      delay(1);
+      continue;
+    }
+    size_t want = (size_t)expectedSize - written;
+    if (want > available) want = available;
+    if (want > sizeof(chunk)) want = sizeof(chunk);
+    size_t got = stream->readBytes(chunk, want);
+    if (got == 0 || Update.write(chunk, got) != got) {
+      streamed = false;
+      break;
+    }
+    mbedtls_sha256_update(&sha, chunk, got);
+    written += got;
+    lastData = millis();
+  }
+  uint8_t digest[32];
+  mbedtls_sha256_finish(&sha, digest);
+  mbedtls_sha256_free(&sha);
   http.end();
-  if (written != (size_t)expectedSize || !Update.end(true)) {
+  if (!streamed || written != (size_t)expectedSize || !sha256Matches(digest, sha256.c_str()) || !Update.end(true)) {
     Update.abort();
 #if DEBUG_SERIAL
     Serial.printf("OTA failed: %s\n", Update.errorString());
