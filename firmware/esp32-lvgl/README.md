@@ -7,6 +7,28 @@ Arduino sketch for the **ESP32-2432S028** 2.8" ILI9341 320×240 touch LCD.
 - The device only talks to **your backend** (`GET /api/ai-usage`).
 - Put **only** Wi-Fi credentials, backend URL, and `DEVICE_TOKEN` in `secrets.h`.
 - **Never** put Anthropic, OpenAI, xAI, or Kimi credentials in firmware.
+- Prefer an `https://` backend. Over a plain `http://` LAN backend the
+  `DEVICE_TOKEN` and the quota data travel unencrypted on the network.
+
+### Over-the-air updates
+
+The device pulls an image from `GET /api/firmware/manifest` and
+`GET /api/firmware/latest.bin` and flashes it only when all of these hold:
+
+- the backend URL is `https://` (verified against the bundled Let's Encrypt
+  roots). Plain `http://` is refused unless the image was built with
+  `-DOTA_ALLOW_INSECURE_HTTP=1`, for LAN development only;
+- the manifest version is newer than `FW_VERSION` (no downgrades);
+- the downloaded image has exactly the manifest's size, its SHA-256 equals the
+  manifest's `sha256` (checked while writing; a mismatch aborts before the new
+  image is committed) and its MD5 equals `md5`.
+
+What this does not cover: the image is not signed. Anyone who controls the
+hosted backend or holds its `RELAY_PUSH_TOKEN` can publish firmware the device
+will run, and the SHA-256 only proves the image is the one that backend
+published. Full protection needs ESP-IDF secure boot / signed app images
+(a signing key kept off the backend, the public key burned into eFuse), which
+is a one-way change to the board and is not done here.
 
 ## Libraries
 
