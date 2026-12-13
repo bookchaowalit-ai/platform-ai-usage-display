@@ -123,7 +123,8 @@ function parseReset(resetText, timeZone, now) {
 function parseLine(line, now) {
   if (!line) return null;
   const match = line.match(
-    /:\s*([\d.]+)%\s*used(?:\s*[·•]\s*resets\s+(.+?)(?:\s+\(([^)]+)\))?)?\s*$/i,
+    // Extra segments such as "· day 4 of 7" may sit between "used" and "resets".
+    /:\s*([\d.]+)%\s*used(?:\s*[·•][^·•]*?)*?(?:\s*[·•]\s*resets\s+(.+?)(?:\s+\(([^)]+)\))?)?\s*$/i,
   );
   if (!match) return null;
   const used = Number.parseFloat(match[1]);
