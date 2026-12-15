@@ -81,9 +81,15 @@ function dateValue(value) {
 function parseQuota(body) {
   const root = body && typeof body === "object" ? body : {};
   const config = root.config && typeof root.config === "object" ? root.config : root;
-  const used = Number(config.creditUsagePercent);
-  if (!Number.isFinite(used)) throw new Error("Grok returned no weekly quota");
-  const period = config.currentPeriod && typeof config.currentPeriod === "object" ? config.currentPeriod : {};
+  const hasPeriod = config.currentPeriod && typeof config.currentPeriod === "object";
+  const period = hasPeriod ? config.currentPeriod : {};
+  // The billing response is protobuf JSON, which omits zero values: with a
+  // current period but no creditUsagePercent, nothing was used yet.
+  const used =
+    config.creditUsagePercent === undefined && hasPeriod ? 0 : Number(config.creditUsagePercent);
+  if (config.creditUsagePercent === null || !Number.isFinite(used)) {
+    throw new Error("Grok returned no weekly quota");
+  }
   const window = {
     id: "weekly",
     label: "week",
