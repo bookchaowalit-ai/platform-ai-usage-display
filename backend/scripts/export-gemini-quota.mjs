@@ -30,34 +30,41 @@ if (result.status !== 0) {
   process.exit(result.status && result.status > 0 ? result.status : 1);
 }
 
+// Antigravity has two separate pools: Gemini models, and "Claude and GPT" models.
+// Window ids carry the pool ("gemini.weekly", "claude.five_hour"), the same way the
+// Codex card keeps its main "codex." limits apart; the Gemini card reads "gemini.".
 const windows = [];
 for (const rawLine of result.stdout.split(/\r?\n/)) {
   const columns = rawLine.trim().split(/\t+/);
-  if (columns.length < 4) continue;
+  if (columns.length < 3) continue;
 
   const group = columns[0].toLowerCase();
   const windowName = columns[1].toLowerCase();
-  if (!group.includes("gemini")) continue;
+  const pool = group.includes("gemini") ? "gemini" : group.includes("claude") ? "claude" : null;
+  if (!pool) continue;
 
   const remaining = Number.parseFloat(columns[2].replace("%", ""));
-  const resetsAt = columns[3].trim();
-  if (!Number.isFinite(remaining) || !/^\d{4}-\d{2}-\d{2}t/i.test(resetsAt)) continue;
+  if (!Number.isFinite(remaining)) continue;
+  // A full, unused window has no reset time yet: keep it with resets_at null.
+  const resetsAt = (columns[3] || "").trim();
+  const hasReset = /^\d{4}-\d{2}-\d{2}t/i.test(resetsAt);
+  if (!hasReset && resetsAt !== "") continue;
 
   const weekly = windowName.includes("weekly") || windowName.includes("week");
   const fiveHour = windowName.includes("five") || windowName.includes("5 hour");
   if (!weekly && !fiveHour) continue;
 
   windows.push({
-    id: weekly ? "weekly" : "five_hour",
+    id: `${pool}.${weekly ? "weekly" : "five_hour"}`,
     label: weekly ? "week" : "5h",
     used_percent: Math.max(0, Math.min(100, 100 - remaining)),
     remaining_percent: Math.max(0, Math.min(100, remaining)),
-    resets_at: resetsAt,
+    resets_at: hasReset ? resetsAt : null,
     duration_minutes: weekly ? 10080 : 300,
   });
 }
 
-if (windows.length === 0) {
+if (!windows.some((w) => w.id.startsWith("gemini."))) {
   console.error("agy returned no Gemini quota windows");
   process.exit(1);
 }
@@ -74,4 +81,4 @@ mkdirSync(dirname(outputPath), { recursive: true, mode: 0o700 });
 const tempPath = `${outputPath}.tmp-${process.pid}`;
 writeFileSync(tempPath, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600 });
 renameSync(tempPath, outputPath);
-console.log(`Gemini quota exported: ${windows.length} windows -> ${outputPath}`);
+console.log(`Antigravity quota exported: ${windows.length} windows (Gemini and Claude pools) -> ${outputPath}`);

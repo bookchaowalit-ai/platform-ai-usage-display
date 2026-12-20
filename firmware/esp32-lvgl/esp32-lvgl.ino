@@ -126,11 +126,17 @@ struct ProviderCard {
 
 static const int PROVIDER_COUNT = 4;
 static const char CODEX_MAIN_LIMIT_PREFIX[] = "codex.";
+// Antigravity reports two pools under "gemini": the Gemini card reads "gemini." windows,
+// and the separate "Claude and GPT" pool ("claude.") shows on the card's bottom line.
+static const char GEMINI_MAIN_LIMIT_PREFIX[] = "gemini.";
+static const char AGY_CLAUDE_PREFIX[] = "claude.";
+bool g_agy_claude_has = false;
+float g_agy_claude_remaining = 0.0f;
 ProviderCard cards[PROVIDER_COUNT] = {
   {"CLAUDE", "claude", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
   {"CODEX", "codex", CODEX_MAIN_LIMIT_PREFIX, 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
   {"GROK", "grok", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
-  {"GEMINI", "gemini", "", 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
+  {"GEMINI", "gemini", GEMINI_MAIN_LIMIT_PREFIX, 0, 0, 0, 0, 0.0f, "---", "-", false, 0.0f, "-", false, 0.0f, "-", false, "unavailable", "-", false},
 };
 
 bool g_online = false;
@@ -591,6 +597,7 @@ static bool fetchUsage() {
 
         JsonObject quota = p["quota"].as<JsonObject>();
         cards[i].has_quota = false;
+        if (strcmp(cards[i].provider_key, "gemini") == 0) g_agy_claude_has = false;
         cards[i].has_five_hour = false;
         cards[i].has_weekly = false;
         cards[i].five_hour_remaining_percent = 0.0f;
@@ -617,6 +624,14 @@ static bool fetchUsage() {
             for (JsonObject window : windows) {
               if (window["remaining_percent"].isNull()) continue;
               const char *windowId = window["id"] | "";
+              if (strcmp(cards[i].provider_key, "gemini") == 0 &&
+                  strncmp(windowId, AGY_CLAUDE_PREFIX, strlen(AGY_CLAUDE_PREFIX)) == 0) {
+                // The tightest Claude-pool window is the one that limits it.
+                const float left = window["remaining_percent"].as<float>();
+                if (!g_agy_claude_has || left < g_agy_claude_remaining) g_agy_claude_remaining = left;
+                g_agy_claude_has = true;
+                continue;
+              }
               const char *limitPrefix = cards[i].quota_limit_prefix;
               if (limitPrefix[0] != '\0' &&
                   strncmp(windowId, limitPrefix, strlen(limitPrefix)) != 0) {
@@ -771,6 +786,15 @@ static void drawProviderTile(const ProviderCard &c, int x, int y, int w, int h) 
   const uint16_t stateColor = !c.has_quota ? UI_MUTED :
     (!g_online || strcmp(c.quota_status, "stale") == 0 ? TFT_ORANGE : UI_GREEN);
   tft.setTextColor(stateColor, UI_PANEL);
+  if (strcmp(c.provider_key, "gemini") == 0 && c.has_quota && g_agy_claude_has) {
+    // Antigravity's Claude pool, separate from the Gemini quota above.
+    char line[24];
+    snprintf(line, sizeof(line), "AGY CLAUDE %.0f%%", g_agy_claude_remaining);
+    const bool live = g_online && strcmp(c.quota_status, "stale") != 0;
+    tft.setTextColor(live ? remainingColor(g_agy_claude_remaining) : TFT_ORANGE, UI_PANEL);
+    tft.drawString(line, x + w / 2, y + 91, 1);
+    return;
+  }
   tft.drawString(quotaStateLabel(c), x + w / 2, y + 91, 1);
 }
 

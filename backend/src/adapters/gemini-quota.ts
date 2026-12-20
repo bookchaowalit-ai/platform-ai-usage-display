@@ -101,10 +101,23 @@ export function readQuotaSnapshotFile(
   }
 }
 
+/**
+ * Antigravity snapshot: windows of the Gemini pool ("gemini.*") and of the separate
+ * "Claude and GPT" pool ("claude.*"). The provider's primary window comes from the
+ * Gemini pool only, so the Claude pool never stands in for Gemini quota.
+ */
 export function readGeminiQuotaFile(
   filePath: string,
   now = new Date(),
   maxAgeSeconds = 0,
 ): ProviderQuota {
-  return readQuotaSnapshotFile(filePath, "Gemini", "antigravity", now, maxAgeSeconds);
+  const quota = readQuotaSnapshotFile(filePath, "Gemini", "antigravity", now, maxAgeSeconds);
+  const gemini = quota.windows.filter((w) => w.id.startsWith("gemini."));
+  if (gemini.length === 0 || gemini.length === quota.windows.length) return quota;
+  const primary = [...gemini].sort(
+    (a, b) =>
+      a.remaining_percent - b.remaining_percent ||
+      (a.duration_minutes ?? Infinity) - (b.duration_minutes ?? Infinity),
+  )[0];
+  return { ...quota, primary };
 }
