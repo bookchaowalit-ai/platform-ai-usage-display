@@ -18,8 +18,12 @@ The CLI must be able to run this command successfully:
 
     agy -p '/usage' --output-format text
 
-The exporter extracts only the Gemini weekly and rolling five-hour rows. It
-writes percentages and reset timestamps, never access tokens:
+Antigravity has two separate pools: Gemini models, and Claude and GPT models.
+The exporter writes the weekly and rolling five-hour rows of both, with window
+ids gemini.weekly, gemini.five_hour, claude.weekly and claude.five_hour
+(percentages and reset timestamps, never access tokens). The Gemini card shows
+the Gemini pool; its bottom line shows the tighter Claude-pool window as
+AGY CLAUDE nn%. A window that is still full has no reset time (resets_at null):
 
     node backend/scripts/export-gemini-quota.mjs
 

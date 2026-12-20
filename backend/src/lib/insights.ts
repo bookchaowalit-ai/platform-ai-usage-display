@@ -50,10 +50,16 @@ function isFiveHour(w: QuotaWindow): boolean {
   return w.duration_minutes === 300 || w.label === "5h";
 }
 
-/** Same window choice as the firmware: Codex counts only its main "codex." limits. */
+/**
+ * Same window choice as the firmware: Codex counts only its main "codex." limits and
+ * Gemini only its own Antigravity pool ("gemini."), not the Claude pool beside it.
+ */
+const MAIN_PREFIX: Partial<Record<DisplayProvider, string>> = { codex: "codex.", gemini: "gemini." };
+
 function mainWindows(provider: DisplayProvider, windows: QuotaWindow[]): QuotaWindow[] {
-  if (provider !== "codex") return windows;
-  const main = windows.filter((w) => w.id.startsWith("codex."));
+  const prefix = MAIN_PREFIX[provider];
+  if (!prefix) return windows;
+  const main = windows.filter((w) => w.id.startsWith(prefix));
   return main.length > 0 ? main : windows;
 }
 
