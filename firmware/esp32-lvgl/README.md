@@ -115,6 +115,9 @@ least 20% left.
 dollars left (green, orange at 30% or less, red at 10% or less), spent since the
 budget began, spent today (UTC day) and the end date. `STALE` means the host has
 not read the costs for two hours; `ENDED` means the budget's end date has passed.
+With `insights.claude_api_budget` as well, the tile becomes **API LEFT** with one
+row each for OpenAI and Claude: dollars left, a bar and dollars spent. With only
+the Claude budget it is **CLAUDE API** in the full layout.
 Set it up with [API budget](../../docs/host-quota-timers.md#api-budget).
 
 **TODAY** takes the same place when the backend sends no API budget. It shows the date and a clock taken from the backend's `generated_at`

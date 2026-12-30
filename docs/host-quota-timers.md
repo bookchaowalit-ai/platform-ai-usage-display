@@ -76,3 +76,22 @@ the first day before `starts_at`. Costs can appear some minutes late.
 Install the timer with `deploy/systemd/install-quota-timers.sh api`. Give the
 unit the key through a drop-in that wraps `ExecStart` with your secret manager,
 rather than writing the key to a file.
+
+### Claude API
+
+`backend/scripts/export-claude-api-quota.mjs` does the same for the Claude API
+(`GET /v1/organizations/analytics/cost`, in beta) and writes
+`~/.local/share/ai-usage-display/claude-api-quota.json`
+(`CLAUDE_API_QUOTA_OUTPUT_PATH`; the backend reads `CLAUDE_API_QUOTA_PATH`). It
+needs a Claude Console Admin API key in `ANTHROPIC_ADMIN_API_KEY`. An individual
+Console account must set up an organization before it can create one.
+
+The budget file is `~/.config/ai-usage-display/claude-api-budget.json`
+(`CLAUDE_API_BUDGET_CONFIG_PATH`). Credits that come with a Claude plan start
+again each billing cycle without rolling over, which `renews` covers:
+
+    {"budget_usd": 200, "starts_at": "2026-01-15T09:00:00Z", "renews": "monthly"}
+
+For a single grant use `expires_at` in place of `renews`. Costs come in whole
+hours and usually appear within 4 hours, at most 24. Install the timer with
+`deploy/systemd/install-quota-timers.sh claude-api`.

@@ -87,6 +87,8 @@ export interface AppConfig {
   signalsPath: string;
   /** API budget snapshot written by scripts/export-api-quota.mjs. */
   apiQuotaPath: string;
+  /** The same, written by scripts/export-claude-api-quota.mjs. */
+  claudeApiQuotaPath: string;
 }
 
 export function loadConfig(envOverrides: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -177,6 +179,10 @@ export function loadConfig(envOverrides: NodeJS.ProcessEnv = process.env): AppCo
     apiQuotaPath: get(
       "API_QUOTA_PATH",
       path.join(os.homedir(), ".local", "share", "ai-usage-display", "api-quota.json"),
+    ),
+    claudeApiQuotaPath: get(
+      "CLAUDE_API_QUOTA_PATH",
+      path.join(os.homedir(), ".local", "share", "ai-usage-display", "claude-api-quota.json"),
     ),
   };
 }

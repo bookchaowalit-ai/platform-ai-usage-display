@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-/** Pay-per-use API budget shown on the bottom-right tile. Dollars only. */
+/** Pay-per-use API budget (OpenAI or Claude) on the bottom-right tile. Dollars only. */
 export interface ApiBudget {
   budget_usd: number;
   spent_usd: number;
@@ -21,7 +21,8 @@ function dollars(value: unknown): number | null {
 }
 
 /**
- * Reads the snapshot written by scripts/export-api-quota.mjs. A missing or
+ * Reads the snapshot written by scripts/export-api-quota.mjs or
+ * scripts/export-claude-api-quota.mjs. A missing or
  * invalid file gives undefined, and the display then keeps its Today tile.
  */
 export async function readApiBudget(

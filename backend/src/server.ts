@@ -168,6 +168,7 @@ function probeRoutes(config: AppConfig): RouteDef[] {
     subscriptionQuotas,
     config.signalsPath ? () => readSignals(config.signalsPath) : undefined,
     (now) => readApiBudget(config.apiQuotaPath, now),
+    (now) => readApiBudget(config.claudeApiQuotaPath, now),
   );
 
   return buildRoutes({

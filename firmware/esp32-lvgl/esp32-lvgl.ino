@@ -169,7 +169,8 @@ static const int SIGNAL_MAX = 2;
 DisplaySignal g_signals[SIGNAL_MAX];
 int g_signal_count = 0;
 
-// Pay-per-use API budget (insights.api_budget). Without it the Today tile stays.
+// Pay-per-use API budgets (insights.api_budget and insights.claude_api_budget).
+// Without either the Today tile stays.
 struct ApiBudget {
   bool present;
   float budget;
@@ -180,6 +181,7 @@ struct ApiBudget {
   char status[10];
 };
 ApiBudget g_api_budget = {false, 0.0f, 0.0f, 0.0f, 0.0f, "", ""};
+ApiBudget g_claude_budget = {false, 0.0f, 0.0f, 0.0f, 0.0f, "", ""};
 
 char g_next_reset_provider[12] = "";
 char g_next_reset_window[8] = "";
@@ -339,6 +341,17 @@ static void copyText(char *out, size_t len, const char *value) {
   out[len - 1] = '\0';
 }
 
+static void parseApiBudget(JsonObject api, ApiBudget &b) {
+  b.present = !api.isNull();
+  if (!b.present) return;
+  b.budget = api["budget_usd"] | 0.0f;
+  b.spent = api["spent_usd"] | 0.0f;
+  b.remaining = api["remaining_usd"] | 0.0f;
+  b.today = api["today_usd"] | 0.0f;
+  copyText(b.expires_at, sizeof(b.expires_at), api["expires_at"] | "");
+  copyText(b.status, sizeof(b.status), api["status"] | "ok");
+}
+
 static void parseInsights(JsonObject insights) {
   g_use_next_count = 0;
   g_signal_count = 0;
@@ -346,6 +359,7 @@ static void parseInsights(JsonObject insights) {
   g_next_reset_window[0] = '\0';
   g_next_reset_at[0] = '\0';
   g_api_budget.present = false;
+  g_claude_budget.present = false;
   if (insights.isNull()) return;
 
   for (JsonObject e : insights["use_next"].as<JsonArray>()) {
@@ -363,16 +377,8 @@ static void parseInsights(JsonObject insights) {
     copyText(g_next_reset_at, sizeof(g_next_reset_at), next["resets_at"] | "");
   }
 
-  JsonObject api = insights["api_budget"].as<JsonObject>();
-  if (!api.isNull()) {
-    g_api_budget.present = true;
-    g_api_budget.budget = api["budget_usd"] | 0.0f;
-    g_api_budget.spent = api["spent_usd"] | 0.0f;
-    g_api_budget.remaining = api["remaining_usd"] | 0.0f;
-    g_api_budget.today = api["today_usd"] | 0.0f;
-    copyText(g_api_budget.expires_at, sizeof(g_api_budget.expires_at), api["expires_at"] | "");
-    copyText(g_api_budget.status, sizeof(g_api_budget.status), api["status"] | "ok");
-  }
+  parseApiBudget(insights["api_budget"].as<JsonObject>(), g_api_budget);
+  parseApiBudget(insights["claude_api_budget"].as<JsonObject>(), g_claude_budget);
 
   for (JsonObject sig : insights["signals"].as<JsonArray>()) {
     if (g_signal_count >= SIGNAL_MAX) break;
@@ -960,14 +966,13 @@ static void drawTodayTile(int x, int y, int w, int h) {
 }
 
 // Pay-per-use API budget: dollars left, spent so far, spent today, end date.
-static void drawApiTile(int x, int y, int w, int h) {
-  const ApiBudget &b = g_api_budget;
+static void drawApiTile(const char *title, const ApiBudget &b, int x, int y, int w, int h) {
   const bool expired = strcmp(b.status, "expired") == 0;
   const bool stale = strcmp(b.status, "stale") == 0;
   const float percent = b.budget > 0.0f ? constrain(b.remaining / b.budget * 100.0f, 0.0f, 100.0f) : 0.0f;
   const uint16_t color = expired ? TFT_RED : (stale ? TFT_ORANGE : remainingColor(percent));
 
-  drawTilePanel("OPENAI API", x, y, w, h);
+  drawTilePanel(title, x, y, w, h);
   tft.setTextDatum(TC_DATUM);
 
   char line[24];
@@ -995,6 +1000,47 @@ static void drawApiTile(int x, int y, int w, int h) {
     formatResetLocal(b.expires_at, date, sizeof(date), time, sizeof(time));
     snprintf(line, sizeof(line), "ENDS %s", date);
     tft.drawString(line, x + w / 2, y + 89, 1);
+  }
+}
+
+// One half of the tile that shows both budgets: name, dollars left, bar, spent.
+static void drawApiRow(const char *name, const ApiBudget &b, int x, int y, int w) {
+  const bool expired = strcmp(b.status, "expired") == 0;
+  const bool stale = strcmp(b.status, "stale") == 0;
+  const float percent = b.budget > 0.0f ? constrain(b.remaining / b.budget * 100.0f, 0.0f, 100.0f) : 0.0f;
+  const uint16_t color = expired ? TFT_RED : (stale ? TFT_ORANGE : remainingColor(percent));
+  const int left = x + UI_INSET;
+  const int right = x + w - UI_INSET;
+
+  char line[24];
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(stale ? TFT_ORANGE : TFT_WHITE, UI_PANEL);
+  tft.drawString(name, left, y + 5, 1);
+  if (expired) {
+    snprintf(line, sizeof(line), "ENDED");
+  } else {
+    // Cents only while they fit beside the name.
+    snprintf(line, sizeof(line), "%s$%.*f", b.remaining < 0.0f ? "-" : "",
+             fabsf(b.remaining) < 1000.0f ? 2 : 0, fabsf(b.remaining));
+  }
+  tft.setTextDatum(TR_DATUM);
+  tft.setTextColor(color, UI_PANEL);
+  tft.drawString(line, right, y, 2);
+  drawRemainingBar(true, percent, left, y + 18, w - 2 * UI_INSET);
+  snprintf(line, sizeof(line), "USED $%.2f", b.spent);
+  tft.setTextColor(UI_MUTED, UI_PANEL);
+  tft.drawString(line, right, y + 25, 1);
+}
+
+static void drawApiBudgets(int x, int y, int w, int h) {
+  if (!g_claude_budget.present) {
+    drawApiTile("OPENAI API", g_api_budget, x, y, w, h);
+  } else if (!g_api_budget.present) {
+    drawApiTile("CLAUDE API", g_claude_budget, x, y, w, h);
+  } else {
+    drawTilePanel("API LEFT", x, y, w, h);
+    drawApiRow("OPENAI", g_api_budget, x, y + 25, w);
+    drawApiRow("CLAUDE", g_claude_budget, x, y + 63, w);
   }
 }
 
@@ -1043,9 +1089,9 @@ static void drawUi() {
   }
 
   drawUseNextTile(x0 + 1 * (w + gap), y0 + (h + gap), w, h);
-  if (g_api_budget.present) {
+  if (g_api_budget.present || g_claude_budget.present) {
     g_today_w = 0;  // the clock is not on screen, so do not redraw it
-    drawApiTile(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
+    drawApiBudgets(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
   } else {
     drawTodayTile(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
   }
