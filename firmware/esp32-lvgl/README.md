@@ -80,7 +80,7 @@ board can run from a 5V USB power bank without a computer.
 ## UI
 
 One-page 3×2 layout: **CLAUDE**, **CODEX**, **GROK**, **GEMINI**, then the
-**USE NEXT** and **TODAY** tiles. The Codex card reads the main `codex` limit.
+**USE NEXT** and **OPENAI API** tiles (**TODAY** when no API budget is set up). The Codex card reads the main `codex` limit.
 Gemini quota is supplied by the host-side
 Antigravity bridge when its snapshot is available; otherwise the display shows -- and does not invent values.
 
@@ -111,7 +111,13 @@ to reset, and the next two below it. A provider whose 5h window is nearly used
 up drops to the bottom. Orange means the quota resets within two days with at
 least 20% left.
 
-**TODAY** shows the date and a clock taken from the backend's `generated_at`
+**OPENAI API** shows the pay-per-use API budget from `insights.api_budget`:
+dollars left (green, orange at 30% or less, red at 10% or less), spent since the
+budget began, spent today (UTC day) and the end date. `STALE` means the host has
+not read the costs for two hours; `ENDED` means the budget's end date has passed.
+Set it up with [API budget](../../docs/host-quota-timers.md#api-budget).
+
+**TODAY** takes the same place when the backend sends no API budget. It shows the date and a clock taken from the backend's `generated_at`
 (no NTP needed), how fresh the data is (`LIVE 12s AGO`, orange `STALE` after
 3 minutes, red `OFFLINE`), the next quota reset of any provider, and up to two
 host signals from `insights.signals`. Signals come from a JSON file named by

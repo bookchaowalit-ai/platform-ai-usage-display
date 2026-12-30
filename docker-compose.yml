@@ -16,6 +16,7 @@ services:
       GROK_QUOTA_PATH: /data/quota/grok-quota.json
       GEMINI_QUOTA_PATH: /data/quota/gemini-quota.json
       KIMI_QUOTA_PATH: /data/quota/kimi-quota.json
+      API_QUOTA_PATH: /data/quota/api-quota.json
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     dns:
       - 1.1.1.1
