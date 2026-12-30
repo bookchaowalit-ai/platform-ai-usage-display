@@ -92,6 +92,6 @@ again each billing cycle without rolling over, which `renews` covers:
 
     {"budget_usd": 200, "starts_at": "2026-01-15T09:00:00Z", "renews": "monthly"}
 
-For a single grant use `expires_at` in place of `renews`. Costs come in whole
-hours and usually appear within 4 hours, at most 24. Install the timer with
+For a single grant use `expires_at` in place of `renews`. Costs usually
+appear within 4 hours, at most 24. Install the timer with
 `deploy/systemd/install-quota-timers.sh claude-api`.

@@ -6,8 +6,8 @@
 //
 // The budget is a small JSON file without secrets (CLAUDE_API_BUDGET_CONFIG_PATH):
 //   {"budget_usd": 200, "starts_at": "2026-01-15T00:00:00Z", "renews": "monthly"}
-// or, for a single grant, "expires_at" in place of "renews". Costs come in
-// whole UTC hours, and Anthropic refreshes them within about 4 hours.
+// or, for a single grant, "expires_at" in place of "renews". Anthropic
+// refreshes the costs within about 4 hours.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,7 +20,8 @@ const outputPath =
   process.env.CLAUDE_API_QUOTA_OUTPUT_PATH ||
   join(home, ".local", "share", "ai-usage-display", "claude-api-quota.json");
 const baseUrl = (process.env.ANTHROPIC_USAGE_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, "");
-const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const MAX_SPAN_MS = 31 * DAY_MS;
 
@@ -51,12 +52,16 @@ function readBudget(now) {
   return { budget, starts: addMonths(anchor, months), expires: addMonths(anchor, months + 1) };
 }
 
-async function fetchCents(key, startMs, endMs) {
+async function fetchCents(key, startMs, endMs, byMinute = false) {
   const query = new URLSearchParams({
     starting_at: new Date(startMs).toISOString(),
     ending_at: new Date(endMs).toISOString(),
   });
-  // Without grouping or buckets the answer is one row for the whole range.
+  // Without buckets the answer is one row for the whole range, in whole hours.
+  if (byMinute) {
+    query.set("time_bucket_width", "1m");
+    query.set("limit", "1000");
+  }
   const res = await fetch(`${baseUrl}/v1/organizations/analytics/cost?${query}`, {
     headers: {
       "x-api-key": key,
@@ -79,12 +84,22 @@ async function fetchCents(key, startMs, endMs) {
   return total;
 }
 
-/** Splits a range into the 31-day pieces the endpoint accepts. */
+/**
+ * Whole hours in pieces of at most 31 days, which is what the endpoint accepts.
+ * Part hours at either end go by the minute, so that spending just outside the
+ * budget's dates is not counted.
+ */
 async function spentCents(key, startMs, endMs) {
+  if (endMs <= startMs) return 0;
+  const firstHour = Math.ceil(startMs / HOUR_MS) * HOUR_MS;
+  const lastHour = Math.floor(endMs / HOUR_MS) * HOUR_MS;
+  if (firstHour > lastHour) return fetchCents(key, startMs, endMs, true);
   let total = 0;
-  for (let from = startMs; from < endMs; from += MAX_SPAN_MS) {
-    total += await fetchCents(key, from, Math.min(from + MAX_SPAN_MS, endMs));
+  if (startMs < firstHour) total += await fetchCents(key, startMs, firstHour, true);
+  for (let from = firstHour; from < lastHour; from += MAX_SPAN_MS) {
+    total += await fetchCents(key, from, Math.min(from + MAX_SPAN_MS, lastHour));
   }
+  if (lastHour < endMs) total += await fetchCents(key, lastHour, endMs, true);
   return total;
 }
 
@@ -96,8 +111,12 @@ try {
   if (!key) throw new Error("ANTHROPIC_ADMIN_API_KEY is not set");
   const now = Date.now();
   const { budget, starts, expires } = readBudget(now);
-  const start = Math.floor(starts / HOUR_MS) * HOUR_MS;
-  const end = Math.floor(Math.min(now, expires ?? now) / HOUR_MS) * HOUR_MS;
+  const start = Math.floor(starts / MINUTE_MS) * MINUTE_MS;
+  // The current hour has no costs yet, so stop at its start.
+  const end =
+    expires !== null && expires <= now
+      ? Math.floor(expires / MINUTE_MS) * MINUTE_MS
+      : Math.floor(now / HOUR_MS) * HOUR_MS;
   const today = Math.max(start, Math.floor(now / DAY_MS) * DAY_MS);
   const snapshot = {
     budget_usd: Math.round(budget * 100) / 100,

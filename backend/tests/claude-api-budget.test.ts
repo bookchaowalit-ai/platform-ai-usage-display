@@ -82,6 +82,22 @@ describe("export-claude-api-quota script", () => {
     for (const url of run.urls) expect(now - span(url)[0]!).toBeLessThanOrEqual(31 * DAY + HOUR);
   });
 
+  it("counts part hours by the minute at both ends of the budget", async () => {
+    const hour = Math.floor(Date.now() / HOUR) * HOUR;
+    const starts = hour - 10 * DAY + HOUR / 2;
+    const ends = hour - 3 * DAY + HOUR / 4;
+    const run = await runExport(
+      { budget_usd: 50, starts_at: new Date(starts).toISOString(), expires_at: new Date(ends).toISOString() },
+      () => row("100"),
+    );
+    expect(run.urls.map((url) => [...span(url), url.searchParams.get("time_bucket_width")])).toEqual([
+      [starts, starts + HOUR / 2, "1m"],
+      [starts + HOUR / 2, ends - HOUR / 4, null],
+      [ends - HOUR / 4, ends, "1m"],
+    ]);
+    expect(run.written).toMatchObject({ spent_usd: 3, today_usd: 0 });
+  });
+
   it("reads no rows as nothing spent", async () => {
     const starts = new Date(Date.now() - 2 * DAY).toISOString();
     const run = await runExport({ budget_usd: 50, starts_at: starts }, () => ({ data: [], has_more: false }));
