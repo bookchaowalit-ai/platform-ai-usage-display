@@ -37,6 +37,8 @@ export interface UsageInsights {
   signals: DisplaySignal[];
   /** Present only when the host exports a pay-per-use API budget. */
   api_budget?: ApiBudget;
+  /** The same for the Claude API. */
+  claude_api_budget?: ApiBudget;
 }
 
 const WEEK_HOURS = 168;

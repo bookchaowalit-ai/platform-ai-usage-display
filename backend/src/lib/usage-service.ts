@@ -46,6 +46,7 @@ export class UsageService {
     private readonly subscriptionQuotas?: SubscriptionQuotaSource,
     private readonly signalsSource?: () => Promise<DisplaySignal[]>,
     private readonly apiBudgetSource?: (now: Date) => Promise<ApiBudget | undefined>,
+    private readonly claudeApiBudgetSource?: (now: Date) => Promise<ApiBudget | undefined>,
   ) {
     this.cache = new TtlCache<UsageResponse>(config.cacheTtlSeconds * 1000);
   }
@@ -61,7 +62,7 @@ export class UsageService {
     }
 
     try {
-      const [providers, quotas, signals, apiBudget] = await Promise.all([
+      const [providers, quotas, signals, apiBudget, claudeApiBudget] = await Promise.all([
         this.collect(window, now),
         this.subscriptionQuotas
           ? this.subscriptionQuotas.fetchAll(now).catch(() => undefined)
@@ -70,6 +71,7 @@ export class UsageService {
           ? this.signalsSource().catch(() => [] as DisplaySignal[])
           : Promise.resolve([] as DisplaySignal[]),
         this.apiBudgetSource?.(now).catch(() => undefined),
+        this.claudeApiBudgetSource?.(now).catch(() => undefined),
       ]);
       const response: UsageResponse = {
         window,
@@ -83,6 +85,7 @@ export class UsageService {
       };
       response.insights = computeInsights(response.providers, now, signals);
       if (apiBudget) response.insights.api_budget = apiBudget;
+      if (claudeApiBudget) response.insights.claude_api_budget = claudeApiBudget;
       this.cache.set(cacheKey, response, undefined, now.getTime());
       this.lastGood.set(cacheKey, { at: now.getTime(), providers: response.providers });
       return response;

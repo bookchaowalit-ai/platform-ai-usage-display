@@ -65,6 +65,7 @@ provider row. They do not replace the token/cost source selected by
 | `KIMI_OAUTH_HOST` | `https://auth.kimi.com` | Kimi OAuth refresh host |
 | `GEMINI_QUOTA_PATH` | *(empty)* | Read-only JSON snapshot exported by the authenticated Antigravity CLI |
 | `API_QUOTA_PATH` | `~/.local/share/ai-usage-display/api-quota.json` | API budget totals written by `scripts/export-api-quota.mjs`; no file means no API tile |
+| `CLAUDE_API_QUOTA_PATH` | `~/.local/share/ai-usage-display/claude-api-quota.json` | The same for the Claude API, written by `scripts/export-claude-api-quota.mjs` |
 
 Auto-discovery checks `PATH`, current VS Code/VS Code Insiders provider
 extensions, and `~/.grok/bin/grok`. The local account must already be signed in.
