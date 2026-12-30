@@ -40,11 +40,13 @@ export async function readApiBudget(
     const expiresAt = typeof raw.expires_at === "string" ? raw.expires_at : null;
     const expired = expiresAt !== null && Date.parse(expiresAt) <= now.getTime();
     const stale = now.getTime() - updated > STALE_AFTER_MS;
+    // Just after midnight the last snapshot still holds yesterday's amount.
+    const sameDay = updatedAt.slice(0, 10) === now.toISOString().slice(0, 10);
     return {
       budget_usd: budget,
       spent_usd: spent,
       remaining_usd: Math.round((budget - spent) * 100) / 100,
-      today_usd: today,
+      today_usd: sameDay ? today : 0,
       expires_at: expiresAt,
       updated_at: updatedAt,
       status: expired ? "expired" : stale ? "stale" : "ok",

@@ -35,11 +35,12 @@ function readBudget() {
   return { budget, offset, starts, expires };
 }
 
-async function fetchDays(key, startUnix) {
+async function fetchDays(key, startUnix, endUnix) {
   const days = [];
   let page = "";
   for (let i = 0; i < MAX_PAGES; i++) {
     const query = new URLSearchParams({ start_time: String(startUnix), bucket_width: "1d", limit: "31" });
+    if (endUnix) query.set("end_time", String(endUnix));
     if (page) query.set("page", page);
     const res = await fetch(`${baseUrl}/v1/organization/costs?${query}`, {
       headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
@@ -73,8 +74,10 @@ try {
   if (!key) throw new Error("OPENAI_ADMIN_API_KEY is not set");
   const { budget, offset, starts, expires } = readBudget();
   const startUnix = Math.floor(starts / 1000 / DAY_SECONDS) * DAY_SECONDS;
+  // Whole days again: spending after the end date is not part of this budget.
+  const endUnix = expires === null ? null : Math.ceil(expires / 1000 / DAY_SECONDS) * DAY_SECONDS;
   const todayUnix = Math.floor(Date.now() / 1000 / DAY_SECONDS) * DAY_SECONDS;
-  const days = await fetchDays(key, startUnix);
+  const days = await fetchDays(key, startUnix, endUnix);
   const total = days.reduce((sum, day) => sum + daySum(day), 0);
   const today = days.filter((d) => d.start_time >= todayUnix).reduce((sum, d) => sum + daySum(d), 0);
   const firstDayOffset = startUnix === todayUnix ? offset : 0;

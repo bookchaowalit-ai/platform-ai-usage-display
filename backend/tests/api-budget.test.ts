@@ -47,6 +47,14 @@ describe("readApiBudget", () => {
     expect((await readApiBudget(file, new Date("2026-07-01T00:00:00Z")))?.status).toBe("expired");
   });
 
+  it("does not show yesterday's spending as today", async () => {
+    const file = write("ok3.json", { ...snapshot, updated_at: "2026-06-10T23:59:00.000Z" });
+    expect(await readApiBudget(file, new Date("2026-06-11T00:30:00Z"))).toMatchObject({
+      today_usd: 0,
+      status: "ok",
+    });
+  });
+
   it("returns nothing for a missing or invalid file", async () => {
     expect(await readApiBudget("", NOW)).toBeUndefined();
     expect(await readApiBudget(path.join(dir, "none.json"), NOW)).toBeUndefined();
@@ -106,6 +114,7 @@ describe("export-api-quota script", () => {
     ]);
     expect(run.ok).toBe(true);
     expect(run.urls[0]).toContain(`start_time=${today - 86_400}`);
+    expect(run.urls[0]).toContain(`end_time=${Date.parse("2099-01-01T00:00:00Z") / 1000}`);
     expect(run.urls[1]).toContain("page=p2");
     expect(run.written).toMatchObject({ budget_usd: 50, spent_usd: 5.25, today_usd: 0.75 });
   });
