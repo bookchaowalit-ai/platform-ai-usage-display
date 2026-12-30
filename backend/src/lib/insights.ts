@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { ApiBudget } from "./api-budget.js";
 import type { DisplayProvider, ProviderUsage, QuotaWindow } from "../types/usage.js";
 
 /**
@@ -34,6 +35,8 @@ export interface UsageInsights {
   use_next: UseNextEntry[];
   next_reset: NextReset | null;
   signals: DisplaySignal[];
+  /** Present only when the host exports a pay-per-use API budget. */
+  api_budget?: ApiBudget;
 }
 
 const WEEK_HOURS = 168;

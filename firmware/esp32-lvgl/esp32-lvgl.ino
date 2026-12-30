@@ -169,6 +169,18 @@ static const int SIGNAL_MAX = 2;
 DisplaySignal g_signals[SIGNAL_MAX];
 int g_signal_count = 0;
 
+// Pay-per-use API budget (insights.api_budget). Without it the Today tile stays.
+struct ApiBudget {
+  bool present;
+  float budget;
+  float spent;
+  float remaining;
+  float today;
+  char expires_at[32];
+  char status[10];
+};
+ApiBudget g_api_budget = {false, 0.0f, 0.0f, 0.0f, 0.0f, "", ""};
+
 char g_next_reset_provider[12] = "";
 char g_next_reset_window[8] = "";
 char g_next_reset_at[32] = "";
@@ -333,6 +345,7 @@ static void parseInsights(JsonObject insights) {
   g_next_reset_provider[0] = '\0';
   g_next_reset_window[0] = '\0';
   g_next_reset_at[0] = '\0';
+  g_api_budget.present = false;
   if (insights.isNull()) return;
 
   for (JsonObject e : insights["use_next"].as<JsonArray>()) {
@@ -348,6 +361,17 @@ static void parseInsights(JsonObject insights) {
     copyText(g_next_reset_provider, sizeof(g_next_reset_provider), next["provider"] | "");
     copyText(g_next_reset_window, sizeof(g_next_reset_window), next["window"] | "");
     copyText(g_next_reset_at, sizeof(g_next_reset_at), next["resets_at"] | "");
+  }
+
+  JsonObject api = insights["api_budget"].as<JsonObject>();
+  if (!api.isNull()) {
+    g_api_budget.present = true;
+    g_api_budget.budget = api["budget_usd"] | 0.0f;
+    g_api_budget.spent = api["spent_usd"] | 0.0f;
+    g_api_budget.remaining = api["remaining_usd"] | 0.0f;
+    g_api_budget.today = api["today_usd"] | 0.0f;
+    copyText(g_api_budget.expires_at, sizeof(g_api_budget.expires_at), api["expires_at"] | "");
+    copyText(g_api_budget.status, sizeof(g_api_budget.status), api["status"] | "ok");
   }
 
   for (JsonObject sig : insights["signals"].as<JsonArray>()) {
@@ -935,6 +959,45 @@ static void drawTodayTile(int x, int y, int w, int h) {
   }
 }
 
+// Pay-per-use API budget: dollars left, spent so far, spent today, end date.
+static void drawApiTile(int x, int y, int w, int h) {
+  const ApiBudget &b = g_api_budget;
+  const bool expired = strcmp(b.status, "expired") == 0;
+  const bool stale = strcmp(b.status, "stale") == 0;
+  const float percent = b.budget > 0.0f ? constrain(b.remaining / b.budget * 100.0f, 0.0f, 100.0f) : 0.0f;
+  const uint16_t color = expired ? TFT_RED : (stale ? TFT_ORANGE : remainingColor(percent));
+
+  drawTilePanel("OPENAI API", x, y, w, h);
+  tft.setTextDatum(TC_DATUM);
+
+  char line[24];
+  if (expired) {
+    snprintf(line, sizeof(line), "ENDED");
+  } else {
+    snprintf(line, sizeof(line), "%s$%.2f", b.remaining < 0.0f ? "-" : "", fabsf(b.remaining));
+  }
+  tft.setTextColor(color, UI_PANEL);
+  tft.drawString(line, x + w / 2, y + 26, tft.textWidth(line, 4) <= w - 8 ? 4 : 2);
+
+  snprintf(line, sizeof(line), stale ? "STALE, OF $%.0f" : "LEFT OF $%.0f", b.budget);
+  tft.setTextColor(stale ? TFT_ORANGE : TFT_WHITE, UI_PANEL);
+  tft.drawString(line, x + w / 2, y + 51, 1);
+  drawRemainingBar(true, percent, x + UI_INSET, y + 62, w - 2 * UI_INSET);
+
+  tft.setTextColor(UI_MUTED, UI_PANEL);
+  snprintf(line, sizeof(line), "USED $%.2f", b.spent);
+  tft.drawString(line, x + w / 2, y + 69, 1);
+  snprintf(line, sizeof(line), "TODAY $%.2f", b.today);
+  tft.drawString(line, x + w / 2, y + 79, 1);
+  if (b.expires_at[0]) {
+    char date[8];
+    char time[8];
+    formatResetLocal(b.expires_at, date, sizeof(date), time, sizeof(time));
+    snprintf(line, sizeof(line), "ENDS %s", date);
+    tft.drawString(line, x + w / 2, y + 89, 1);
+  }
+}
+
 // Redraw only the Today tile when the minute changes, so the clock keeps time
 // between the 60 s data refreshes without a full-screen redraw.
 static void refreshClockIfNeeded() {
@@ -958,7 +1021,7 @@ static void drawUi() {
   tft.setTextColor(g_online ? UI_GREEN : TFT_RED, TFT_BLACK);
   tft.drawString(g_online ? "ONLINE" : "OFFLINE", SCREEN_WIDTH - 5, 3, 2);
 
-  // One-page 3x2 grid: four providers, then the Use next and Today tiles.
+  // One-page 3x2 grid: four providers, then the Use next and API budget (or Today) tiles.
   const int columns = 3;
   const int top = 25;
   const int w = 102;
@@ -980,7 +1043,12 @@ static void drawUi() {
   }
 
   drawUseNextTile(x0 + 1 * (w + gap), y0 + (h + gap), w, h);
-  drawTodayTile(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
+  if (g_api_budget.present) {
+    g_today_w = 0;  // the clock is not on screen, so do not redraw it
+    drawApiTile(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
+  } else {
+    drawTodayTile(x0 + 2 * (w + gap), y0 + (h + gap), w, h);
+  }
 }
 
 #if USE_LVGL

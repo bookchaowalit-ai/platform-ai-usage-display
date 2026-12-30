@@ -10,6 +10,7 @@ import type {
   UsageWindow,
 } from "../types/usage.js";
 import { emptyUsage } from "../types/usage.js";
+import type { ApiBudget } from "./api-budget.js";
 import { TtlCache } from "./cache.js";
 import { computeInsights, type DisplaySignal } from "./insights.js";
 
@@ -44,6 +45,7 @@ export class UsageService {
     private readonly soloEmpire: SoloEmpireAdapter,
     private readonly subscriptionQuotas?: SubscriptionQuotaSource,
     private readonly signalsSource?: () => Promise<DisplaySignal[]>,
+    private readonly apiBudgetSource?: (now: Date) => Promise<ApiBudget | undefined>,
   ) {
     this.cache = new TtlCache<UsageResponse>(config.cacheTtlSeconds * 1000);
   }
@@ -59,7 +61,7 @@ export class UsageService {
     }
 
     try {
-      const [providers, quotas, signals] = await Promise.all([
+      const [providers, quotas, signals, apiBudget] = await Promise.all([
         this.collect(window, now),
         this.subscriptionQuotas
           ? this.subscriptionQuotas.fetchAll(now).catch(() => undefined)
@@ -67,6 +69,7 @@ export class UsageService {
         this.signalsSource
           ? this.signalsSource().catch(() => [] as DisplaySignal[])
           : Promise.resolve([] as DisplaySignal[]),
+        this.apiBudgetSource?.(now).catch(() => undefined),
       ]);
       const response: UsageResponse = {
         window,
@@ -79,6 +82,7 @@ export class UsageService {
         ),
       };
       response.insights = computeInsights(response.providers, now, signals);
+      if (apiBudget) response.insights.api_budget = apiBudget;
       this.cache.set(cacheKey, response, undefined, now.getTime());
       this.lastGood.set(cacheKey, { at: now.getTime(), providers: response.providers });
       return response;

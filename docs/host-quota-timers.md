@@ -54,3 +54,25 @@ The Grok exporter starts the Grok CLI (`~/.grok/bin/grok`, else `grok` on
 `GROK_QUOTA_OUTPUT_PATH` overrides where it writes. Point the backend at the
 snapshot with `GROK_QUOTA_PATH`. The transport is tied to the installed CLI
 version and may change upstream.
+
+## API budget
+
+`backend/scripts/export-api-quota.mjs` reads what the OpenAI organization has
+spent on pay-per-use API calls (`GET /v1/organization/costs`) and writes dollar
+totals to `~/.local/share/ai-usage-display/api-quota.json`
+(`API_QUOTA_OUTPUT_PATH`; the backend reads `API_QUOTA_PATH`, same default). It
+needs `OPENAI_ADMIN_API_KEY` with the `api.usage.read` scope; an ordinary
+project key gets HTTP 403.
+
+Describe the budget in `~/.config/ai-usage-display/api-budget.json`
+(`API_BUDGET_CONFIG_PATH`), and change it when a new credit grant arrives:
+
+    {"budget_usd": 100, "starts_at": "2026-01-01T09:00:00Z",
+     "expires_at": "2026-02-01T00:00:00Z", "offset_usd": 0}
+
+The Costs API has whole UTC days only. `offset_usd` takes out what was spent on
+the first day before `starts_at`. Costs can appear some minutes late.
+
+Install the timer with `deploy/systemd/install-quota-timers.sh api`. Give the
+unit the key through a drop-in that wraps `ExecStart` with your secret manager,
+rather than writing the key to a file.

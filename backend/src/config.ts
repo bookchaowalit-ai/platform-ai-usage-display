@@ -85,6 +85,8 @@ export interface AppConfig {
   firmwareDir: string;
   /** Optional JSON array of host signals shown on the Today tile. */
   signalsPath: string;
+  /** API budget snapshot written by scripts/export-api-quota.mjs. */
+  apiQuotaPath: string;
 }
 
 export function loadConfig(envOverrides: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -172,6 +174,10 @@ export function loadConfig(envOverrides: NodeJS.ProcessEnv = process.env): AppCo
     },
     firmwareDir: get("FIRMWARE_DIR", path.resolve(__dirname, "../firmware-dist")),
     signalsPath: get("SIGNALS_PATH"),
+    apiQuotaPath: get(
+      "API_QUOTA_PATH",
+      path.join(os.homedir(), ".local", "share", "ai-usage-display", "api-quota.json"),
+    ),
   };
 }
 
