@@ -36,12 +36,11 @@ The owner only. There are no other users and no revenue.
 
 - Host backend: runs on the owner's machine (Docker Compose or `npm run dev`),
   probing providers locally; `scripts/relay-push.mjs` pushes to the relay.
-- Hosted relay: Railway project `ai-usage-display`, service `ai-usage-display`
-  (production, us-east4, volume at `/data`),
-  `https://ai-usage-display-production.up.railway.app` (`/health` 200).
-  The service has **no Git source**: its last deployment (2026-10-11) was a
-  CLI upload by the owner, built with Railpack. Pushing to `main` does not
-  deploy it, and which commit it runs is not recorded.
+- Hosted relay: since 2027-01-02 on the owner's server (CT 160, `platform-infra-kit`
+  `operations/platform/home-standby`), `https://board.bookchaowalit.com` (`/health` 200).
+  Pushing to `main` does not deploy it: `setup.py images relay` there builds `origin/main` and
+  labels the image with its commit. The Railway project `ai-usage-display` is paused and is only
+  the way back (no Git source, CLI upload).
 - Error reporting: `@sentry/node`, errors only, allowlist scrub in
   `backend/src/sentry.ts` (copy adapted from the shared reference). It is a
   no-op until `SENTRY_DSN` is set on the host; no DSN is set yet.
