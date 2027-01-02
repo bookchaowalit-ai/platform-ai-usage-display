@@ -15,8 +15,12 @@ host backend (127.0.0.1:8787, probes providers)
 
 The relay runs on the owner's own server and answers on `https://board.bookchaowalit.com` through a Cloudflare tunnel
 (`platform-infra-kit`, `operations/platform/home-standby`: how to build, start and read its logs). The Railway service
-below is paused and is the way back. Firmware `2027.1.2.1` and later moves a board that still holds the Railway address:
-before each fetch it tries the new address, and stores it only after an answer 200 with its own token.
+below is paused and is the way back. Firmware `2027.1.2.2` and later moves a board that still holds the Railway address:
+before each fetch it tries the new address, and stores it only after a whole usage answer to its own token.
+
+A board with older firmware asks only Railway for updates, so it cannot get this one while Railway is paused. Either
+start the Railway service, publish the image there too (`RELAY_URL=<Railway address> node scripts/publish-firmware.mjs`)
+and pause it again once the board shows data, or flash the board once over USB.
 
 ## Hosted service (Railway)
 
@@ -42,7 +46,7 @@ restart.
 Add to the host `backend/.env`:
 
 ```
-RELAY_URL=https://<service>.up.railway.app
+RELAY_URL=https://board.bookchaowalit.com
 RELAY_PUSH_TOKEN=<same as hosted>
 ```
 
@@ -54,7 +58,7 @@ backend can bind to `HOST=127.0.0.1`.
 ## Firmware
 
 Set `BACKEND_BASE_URL` in `secrets.h` to the `https://` URL. HTTPS requests
-verify the server against the Let's Encrypt roots in `root_ca.h`; `http://`
+verify the server against the public roots in `root_ca.h`; `http://`
 URLs keep working for a LAN backend.
 
 ## Firmware updates over the air
