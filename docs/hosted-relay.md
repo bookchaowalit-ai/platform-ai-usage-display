@@ -15,12 +15,19 @@ host backend (127.0.0.1:8787, probes providers)
 
 The relay runs on the owner's own server and answers on `https://board.bookchaowalit.com` through a Cloudflare tunnel
 (`platform-infra-kit`, `operations/platform/home-standby`: how to build, start and read its logs). The Railway service
-below is paused and is the way back. Firmware `2027.1.2.2` and later moves a board that still holds the Railway address:
+below is paused and is the way back. Firmware `2027.1.2.3` and later moves a board that still holds the Railway address:
 before each fetch it tries the new address, and stores it only after a whole usage answer to its own token.
 
 A board with older firmware asks only Railway for updates, so it cannot get this one while Railway is paused. Either
-start the Railway service, publish the image there too (`RELAY_URL=<Railway address> node scripts/publish-firmware.mjs`)
-and pause it again once the board shows data, or flash the board once over USB.
+start the Railway service, publish the image there too and pause it again once the board shows data, or flash the board
+once over USB. To publish, in `backend/` with `RELAY_PUSH_TOKEN` set:
+
+```bash
+RELAY_URL=<Railway address> node scripts/publish-firmware.mjs ../firmware/dist/esp32-lvgl-<version>.bin <version>
+```
+
+A board that has moved asks only the home address. While home is down it shows OFFLINE, and starting Railway does not
+help it: point `board.bookchaowalit.com` at another relay, or flash the other address over USB.
 
 ## Hosted service (Railway)
 

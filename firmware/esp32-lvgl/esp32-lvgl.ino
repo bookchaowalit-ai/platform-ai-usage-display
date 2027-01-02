@@ -547,8 +547,8 @@ static void checkFirmwareUpdate() {
 // before every fetch.
 static void moveToNewRelay() {
   if (!usesOldRelay(g_backend_url.c_str())) return;
+  WiFiClientSecure tls;  // before http, which still uses it while it is cleaned up
   HTTPClient http;
-  WiFiClientSecure tls;
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   beginRequest(http, tls, String(NEW_RELAY_URL) + "/api/ai-usage?window=today");
@@ -558,7 +558,15 @@ static void moveToNewRelay() {
   http.end();
   if (code != 200) return;
   DynamicJsonDocument doc(16384);  // as in fetchUsage()
-  if (deserializeJson(doc, payload) || doc.overflowed() || doc["providers"].as<JsonArray>().size() == 0) return;
+  if (deserializeJson(doc, payload) || doc.overflowed()) return;
+  bool known = false;  // at least one card of this screen, with its status
+  for (JsonObject p : doc["providers"].as<JsonArray>()) {
+    const char *name = p["provider"] | "";
+    for (int i = 0; i < PROVIDER_COUNT; i++) {
+      known = known || (strcmp(name, cards[i].provider_key) == 0 && p["status"].is<const char *>());
+    }
+  }
+  if (!known) return;
   Preferences prefs;
   prefs.begin("aiusage", false);
   if (prefs.putString("url", NEW_RELAY_URL) > 0) g_backend_url = NEW_RELAY_URL;
