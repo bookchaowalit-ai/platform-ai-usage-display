@@ -11,6 +11,13 @@ host backend (127.0.0.1:8787, probes providers)
                                                └─ GET /api/ai-usage ◀── ESP32 (HTTPS)
 ```
 
+## Hosted service at home (since 2027-01-02)
+
+The relay runs on the owner's own server and answers on `https://board.bookchaowalit.com` through a Cloudflare tunnel
+(`platform-infra-kit`, `operations/platform/home-standby`: how to build, start and read its logs). The Railway service
+below is paused and is the way back. Firmware `2027.1.2.1` and later moves a board that still holds the Railway address:
+before each fetch it tries the new address, and stores it only after an answer 200 with its own token.
+
 ## Hosted service (Railway)
 
 Deploy `backend/` with its Dockerfile and set:

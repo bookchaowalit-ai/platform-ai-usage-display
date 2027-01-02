@@ -10,6 +10,16 @@ inline bool usesHttpsBackend(const char* url) {
   return std::strncmp(url, scheme, sizeof(scheme) - 1) == 0 && url[sizeof(scheme) - 1] != '\0';
 }
 
+// The relay moved from Railway to the owner's own server on 2027-01-02. A board that still holds the
+// old address (NVS) changes to the new one by itself, see moveToNewRelay().
+constexpr char OLD_RELAY_URL[] = "https://ai-usage-display-production.up.railway.app";
+constexpr char NEW_RELAY_URL[] = "https://board.bookchaowalit.com";
+
+inline bool usesOldRelay(const char* url) {
+  constexpr size_t length = sizeof(OLD_RELAY_URL) - 1;
+  return std::strncmp(url, OLD_RELAY_URL, length) == 0 && (url[length] == '\0' || url[length] == '/');
+}
+
 // OTA needs an HTTPS backend: the manifest's SHA-256 is only as trustworthy as the channel it came
 // over. Plain http:// is refused unless the image was built with OTA_ALLOW_INSECURE_HTTP=1
 // (LAN development only: anyone on the network could then serve their own image).

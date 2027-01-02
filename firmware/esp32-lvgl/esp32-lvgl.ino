@@ -423,11 +423,11 @@ static bool ensureWifi() {
 
 static void drawUi();
 
-// HTTPS (hosted relay) verifies the server against the bundled Let's Encrypt
-// roots; plain http:// stays available for a LAN backend.
+// HTTPS (hosted relay) verifies the server against the bundled public roots
+// (root_ca.h); plain http:// stays available for a LAN backend.
 static void beginRequest(HTTPClient &http, WiFiClientSecure &tls, const String &url) {
   if (usesHttpsBackend(url.c_str())) {
-    tls.setCACert(ISRG_ROOT_CA_BUNDLE);
+    tls.setCACert(ROOT_CA_BUNDLE);
     tls.setTimeout(HTTP_TIMEOUT_MS / 1000);
     http.begin(tls, url);
   } else {
@@ -542,6 +542,25 @@ static void checkFirmwareUpdate() {
   ESP.restart();
 }
 
+// Changes the stored address only after the new relay accepted this board's token and sent data, so a
+// wrong name, certificate or token leaves the board where it was. Tried again before every fetch.
+static void moveToNewRelay() {
+  if (!usesOldRelay(g_backend_url.c_str())) return;
+  HTTPClient http;
+  WiFiClientSecure tls;
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+  beginRequest(http, tls, String(NEW_RELAY_URL) + "/api/ai-usage?window=today");
+  http.addHeader("Authorization", String("Bearer ") + g_device_token);
+  int code = http.GET();
+  http.end();
+  if (code != 200) return;
+  Preferences prefs;
+  prefs.begin("aiusage", false);
+  if (prefs.putString("url", NEW_RELAY_URL) > 0) g_backend_url = NEW_RELAY_URL;
+  prefs.end();
+}
+
 static bool fetchUsage() {
   if (!ensureWifi()) {
     g_online = false;
@@ -551,6 +570,7 @@ static bool fetchUsage() {
 #endif
     return false;
   }
+  moveToNewRelay();
 
   HTTPClient http;
   String url = g_backend_url + "/api/ai-usage?window=today";

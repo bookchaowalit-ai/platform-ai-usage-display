@@ -38,7 +38,7 @@ The owner only. There are no other users and no revenue.
   probing providers locally; `scripts/relay-push.mjs` pushes to the relay.
 - Hosted relay: Railway project `ai-usage-display`, service `ai-usage-display`
   (production, us-east4, volume at `/data`),
-  `https://ai-usage-display-production.up.railway.app` (`/health` 200).
+  `https://board.bookchaowalit.com` (`/health` 200).
   The service has **no Git source**: its last deployment (2026-10-11) was a
   CLI upload by the owner, built with Railpack. Pushing to `main` does not
   deploy it, and which commit it runs is not recorded.
